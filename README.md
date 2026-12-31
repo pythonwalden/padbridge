@@ -1,0 +1,71 @@
+# PadBridge
+
+![PadBridge，Android 与 Windows 之间的 Codex 会话接续](docs/cover.png)
+
+**在 Android 平板上打开 Windows 电脑里的 Codex 项目，继续同一条对话。** 电脑负责运行任务，平板负责看进度、补充要求、回答普通问题和预览结果。个人开发的非官方客户端，需要自己的 Codex 环境。
+
+[切换三个界面场景](https://huangzhenyang.cn/#padbridge) · [工程拆解](docs/engineering.md) · [安装](#安装) · [可选功能与边界](docs/setup.md) · [MIT](LICENSE)
+
+## 任务写到一半，想起漏了一个条件
+
+假设电脑正在给骑行记录加筛选器。你已经离开座位，突然想起还要「只看有照片的路线」。在平板打开原来的会话，输入这句话。接下来要看哪个进程正在执行任务。
+
+| 任务状态 | 发出去之后 |
+| --- | --- |
+| 平板启动，桥接仍持有执行进程 | 用 `turn/steer` 和原轮次 ID 追加要求。真机测试中，等待期间改了代号，最终回复使用新代号，电脑回读两次输入属于同一轮。 |
+| 桌面持有，独立连接无法插话 | 重新核对目录和轮次，明确拒绝后才尝试原会话队列。文字与图片入队已验证，桌面自动消费尚未验证。 |
+| 上一轮中断 | 核实会话没有活动任务后可以继续发送。若点击时轮次恰好变化，保留草稿，避免发给下一轮。 |
+
+![同轮补充筛选条件，结果在同一会话中显示](docs/tablet.png)
+
+| 回答普通问题 | 电脑已接收排队请求 |
+| --- | --- |
+| [![普通问题选择卡片](docs/ask.png)](docs/ask.png) | [![浅色主题下的排队回执](docs/queue.png)](docs/queue.png) |
+
+以上截图使用实际客户端界面和虚构的骑行项目数据，在 Chromium 中渲染。点击小图可放大。演示页面不会连接你的电脑。
+
+## 我解决的三个问题
+
+- **大图让任务看起来像中断了。** 一次长对话中，开始标记距离文件末尾超过 16 MiB。改成分块回溯、缓存命中位置附近的读取进度，再用 17 MiB 记录复测追加和停止。[状态判断](lab/activity.mjs) · [回归测试](lab/uploads.test.mjs)
+- **发送成功和执行成功容易混淆。** 平板先显示气泡。桥接用 SQLite 唯一键拦截重复请求。遇到超时不盲目换路径重发，明确区分插话和排队。[请求账本](lab/reliability.mjs) · [插话测试](lab/steering.test.mjs)
+- **电脑路径在平板上打不开。** 桥接解析 Markdown，把允许范围内的本地图片换成临时标识。正文、引用和带标题的图片链接共用预览器，列表按需加载，点开才取大图。[图片解析](lab/gallery.mjs) · [平板渲染](lab/ui/extras.js)
+
+## 安装
+
+适用于自用、可信任的 Windows 电脑和 Android 平板。先在电脑 Codex 登录，打开一个非敏感测试项目并创建一条对话。需要桌面项目数据与 `codex app-server` 的实验接口。不同桌面版本可能不兼容。
+
+1. 准备 Git、PowerShell 7、Node.js 22.19+、JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Platform Tools。设置 `ANDROID_HOME`，把 JDK 的 bin、SDK 的 platform-tools 和支持 stdio app-server 的 `codex.exe` 加到 PATH。
+2. 仅在自己的设备开启 USB 调试，用数据线连接，并在平板确认电脑。运行下面命令。
+
+```powershell
+git clone https://github.com/pythonwalden/padbridge.git
+cd padbridge
+npm ci
+npm test
+adb devices
+$serial = Read-Host '输入上面状态为 device 的 USB 序列号'
+pwsh -NoProfile -File ./lab/build.ps1 -Serial $serial
+pwsh -NoProfile -File ./start.ps1
+```
+
+3. 保持终端运行，在平板打开 **PadBridge**。先核对电脑名和项目目录，再发一条「仅回复 OK」。回到电脑打开相同会话检查记录。停止服务按 Ctrl+C。只构建不安装时省略 `-Serial`。
+
+**请勿分享本地 APK。** 构建时生成的配对密钥会编入 APK，拿到安装包的人可能提取它。构建输出、密钥、附件和数据库保存在 `%LOCALAPPDATA%\PadBridge`，不要把该目录上传。仓库只发布源码。电脑上的项目和任务可触及真实文件，请先使用测试目录。
+
+## 验证与范围
+
+开源快照在 Windows 上通过 **95 项自动化测试**，完成 APK 构建、签名校验和本机桥接鉴权检查。原型在小米平板 6 上验证了同轮插话、图片引用、链接预览等交互。开源副本采用独立包名、端口及密钥，尚未在新设备完成全流程复测。测试数量不代表所有桌面版本和网络环境。
+
+USB 反向转发是默认连接。公网中转、无线设备控制、辅助归组均需单独配置。后台通知受系统省电影响。模型调用使用电脑账户额度，启用辅助归组也可能产生额外请求。没有内置云服务、账号或共享额度。
+
+## 代码地图
+
+| 目录 | 职责 |
+| --- | --- |
+| [lab/server.mjs](lab/server.mjs) | 会话状态、项目检查、消息路由与任务生命周期 |
+| [lab/Lab.java](lab/Lab.java) · [lab/ui](lab/ui) | Android 外壳、文件选择、通知、WebView 与主题 |
+| [lab/network.mjs](lab/network.mjs) · [lab/Transport.java](lab/Transport.java) | USB 优先与可选加密中转 |
+| [lab/control.mjs](lab/control.mjs) · [lab/ControlBar.java](lab/ControlBar.java) | 受限设备操作、暂停、停止与确认 |
+| [research](research) | 目录浏览模块和早期状态同步实验，实验代码并非全部在运行时使用 |
+
+本项目原创代码采用 MIT 许可。随附的 [Marked](lab/ui/vendor/marked-license.md) 与 [DOMPurify](lab/ui/vendor/purify-license.txt) 保留各自许可。Codex、Android 等名称仅用于标明兼容环境。

@@ -1,0 +1,16 @@
+{
+  "name": "padbridge",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "start": "node lab/server.mjs",
+    "test": "node --test lab/*.test.mjs research/*.test.mjs"
+  },
+  "dependencies": {
+    "sharp": "0.34.5"
+  }
+}
