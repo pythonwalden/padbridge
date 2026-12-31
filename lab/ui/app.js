@@ -27,7 +27,7 @@ function rpc(action,args={}){
  const id=++seq;
  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>window.reply(id,null),action==='state'?12000:42000);pending.set(id,{resolve,reject,timer,action});Pad.request(id,JSON.stringify({action,nonce:crypto.randomUUID(),...args}))});
 }
-function close(){modalVersion++;$('modal').close()}
+function close(){modalVersion++;$('modal').close();if($('inside').querySelector('.screenPreview'))$('inside').replaceChildren()}
 function modal(title){$('modal').classList.remove('quotaPanel');modalVersion++;$('mt').textContent=title;$('error').textContent='';$('inside').replaceChildren();$('actions').replaceChildren();if(!$('modal').open)$('modal').showModal();return $('inside')}
 function action(txt,fn,primary=false){const b=btn(txt,fn,'',primary?'primary':'');$('actions').append(b);return b}
 function menu(title,rows,info=''){const m=modal(title);if(info)m.append(el('div','path',info));for(let [label,fn,k] of rows)m.append(btn(label,()=>{close();fn()},k))}
@@ -495,7 +495,47 @@ new ResizeObserver(updateJump).observe(chat);
 $('latest').onclick=()=>{chat.scrollTop=chat.scrollHeight;updateJump()};
 
 setInterval(meter,30000);
-$('attach').onclick=()=>{const key=draftKey();menu('添加附件',[['选择图片',()=>Pad.pick(key,true)],['选择文件',()=>Pad.pick(key,false)]],'每个文件最多 20 MB，最多 5 个。发送时保存到电脑。')};
+async function computerPreview(){
+ const body=modal('截取电脑主屏'),ver=modalVersion,selected=mode;
+ body.append(el('div','path','将截取「'+(db.device||'电脑')+'」当前主屏一次，可能包含私人内容。仅在本机预览，不自动发给 Codex。'));
+ action('取消',close);
+ let token;
+ const ok=action('确认截图',async()=>{
+  if(!token||ok.disabled||ver!==modalVersion||selected!==mode)return;
+  const grant=token;token=null;ok.disabled=true;$('actions').replaceChildren();body.textContent='正在获取主屏画面…';
+  try{
+   const r=await rpc('previewScreen',{token:grant,mode:selected,confirm:true});
+   if(ver!==modalVersion||!$('modal').open||document.hidden)return;
+   const img=el('img','fullPhoto screenPreview');img.alt='电脑主屏';img.src=r.src;
+   img.onclick=()=>img.classList.toggle('zoom');
+   $('mt').textContent='电脑主屏 · 点按缩放';body.replaceChildren(img);
+  }catch(e){if(ver===modalVersion){body.replaceChildren();error(e)}}
+ },true);
+ ok.disabled=true;
+ const cleanup=()=>{
+  if(ver===modalVersion&&$('modal').open&&!document.hidden)return;
+  $('modal').removeEventListener('close',cleanup);
+  document.removeEventListener('visibilitychange',cleanup);
+  if(!$('modal').open)body.replaceChildren();
+  else if(ver===modalVersion){body.replaceChildren();close()}
+ };
+ $('modal').addEventListener('close',cleanup);
+ document.addEventListener('visibilitychange',cleanup);
+ try{
+  let r;
+  try{r=await rpc('prepareScreen',{mode:selected})}
+  catch(e){
+   if(ver!==modalVersion||document.hidden||!$('modal').open||!e.message.includes('连接中断'))throw e;
+   r=await rpc('prepareScreen',{mode:selected});
+  }
+  if(ver===modalVersion&&r.token){token=r.token;ok.disabled=false}
+ }catch(e){if(ver===modalVersion)error(e)}
+}
+$('attach').onclick=()=>{
+ const key=draftKey(),rows=[['选择图片',()=>Pad.pick(key,true)],['选择文件',()=>Pad.pick(key,false)]];
+ if(mode!=='pad')rows.push(['截取电脑主屏',computerPreview,'monitor']);
+ menu('添加附件',rows,'每个文件最多 20 MB，最多 5 个。发送时保存到电脑。')
+};
 function startIntro(){
  const cover=$('launch'),layout=$('layout');
  layout.inert=true;

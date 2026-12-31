@@ -1,3 +1,4 @@
+import {screenPreview} from './screen-preview.mjs';
 import {summarize} from './activity-summary.mjs';
 import {queueRow,ownedRows,cancelRow} from './followups.mjs';
 import {target,insert} from './steering.mjs';
@@ -360,6 +361,7 @@ const notices=new DatabaseSync(base+'notices.sqlite');
 notices.exec('CREATE TABLE IF NOT EXISTS done(id TEXT PRIMARY KEY, at INTEGER)');
 notices.prepare('DELETE FROM done WHERE at<?').run(Date.now()-7*86400000);
 const finished=notices.prepare('SELECT 1 FROM done WHERE id=?');
+const preview=screenPreview();
 const seen=requestLedger(base+'requests.sqlite');
 createServer(async(req,res)=>{
  if(req.url.startsWith('/tool/'))return pad.tool(req,res);
@@ -409,6 +411,7 @@ createServer(async(req,res)=>{
   if(typeof value!=='string'||value.length>6000)throw Error('消息过长');
   if(action!=='state'){
    seen.claim(nonce);
+   if(action==='prepareScreen'||action==='previewScreen'){res.setHeader('Cache-Control','no-store');return out(await preview(args))}
    if(['create','open','rename','desktop'].includes(action))return out(await space.change(args));
    if(action==='new'&&value.trim())return out(await createChat(args));
   }
