@@ -1,8 +1,18 @@
+import {gzip} from 'node:zlib';
+import {promisify} from 'node:util';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {readFileSync,existsSync} from 'node:fs';
 
+const zip=promisify(gzip);
+export async function relayPayload(text,enabled){
+ if(!enabled||text.length<2048||text.length>8*1024*1024)return text;
+ const raw=Buffer.from(text);
+ if(raw.length>8*1024*1024)return text;
+ const packed=await zip(raw,{level:1});
+ return packed.length<raw.length*0.9?packed:text;
+}
 export function seal(key,plain,aad){
  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
  cipher.setAAD(Buffer.from(aad));
@@ -16,13 +26,13 @@ export function unseal(key,wire,aad){
  return Buffer.concat([cipher.update(data.subarray(12,-16)),cipher.final()]).toString('utf8');
 }
 export function accept(key,wire,used,now=Date.now()){
- const {time,body}=JSON.parse(unseal(key,wire,'pad-request-v1'));
+ const {time,body,compression}=JSON.parse(unseal(key,wire,'pad-request-v1'));
  if(!Number.isSafeInteger(time)||Math.abs(now-time)>300000||typeof body!=='string'||body.length>145000||body.length>8000&&JSON.parse(body).action!=='upload')throw Error('expired');
  const id=Buffer.from(wire,'base64').subarray(0,12).toString('base64');
  for(const [iv,expiry] of used){if(expiry>=now)break;used.delete(iv)}
  if(used.has(id)||used.size>=10000)throw Error('duplicate');
  used.set(id,now+600000);
- return {body,id};
+ return {body,id,compressed:compression==='gzip'};
 }
 export function startRelay(base,localKey){
  if(!existsSync(base+'relay.json')||!existsSync(base+'relay.key'))return;
@@ -44,10 +54,10 @@ export function startRelay(base,localKey){
   let wire='';req.setEncoding('ascii');
   try{
    for await(const part of req){wire+=part;if(wire.length>410000)return deny()}
-   const {body,id}=accept(key,wire,used);
+   const {body,id,compressed}=accept(key,wire,used);
    const r=await fetch('http://127.0.0.1:19763/api',{method:'POST',headers:{'X-Lab':localKey},body,redirect:'error',signal:AbortSignal.timeout(34000)});
    if(!r.ok)return deny();
-   const result=seal(key,await r.text(),'pad-response-v1:'+id);
+   const result=seal(key,await relayPayload(await r.text(),compressed),'pad-response-v1:'+id);
    if(count++%100===0)console.log('relay authenticated',count);
    res.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'no-store'});res.end(result);
   }catch{deny()}

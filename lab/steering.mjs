@@ -20,3 +20,21 @@ export async function insert(s,id,input,nonce,reader,verify){
   return result.queuedSubmission.id;
  }finally{s.steering=false}
 }
+
+export function interruptTarget(s){
+ if(s.stopping)return null;
+ return s.owned?s.busy&&s.runningId||null:s.active&&s.liveTurnId||null;
+}
+export async function interrupt(s,turnId,reader){
+ if(!turnId||turnId!==interruptTarget(s))throw Error('这轮任务已结束或发生变化');
+ const worker=s.owned?s.worker:reader;
+ s.stopping=true;
+ try{
+  await worker.rpc('turn/interrupt',{threadId:s.threadId,turnId});
+  if(s.pad&&s.runningId===turnId)s.pad.stopped=true;
+  s.dirty=true;
+ }catch(e){
+  if(!s.owned&&e.message.includes('thread not found'))throw Error('这轮由电脑客户端执行，请在电脑停止');
+  throw e;
+ }finally{s.stopping=false}
+}

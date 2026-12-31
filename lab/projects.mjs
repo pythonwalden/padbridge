@@ -79,6 +79,10 @@ export function workspace(rpc,register=()=>{}){
    p.desktopPaths=desktop?p.paths.filter(t=>desktop.some(x=>x.rootPaths.some(r=>same(t,r)))):null;
    p.desktop=desktop?!!local:null;
    p.desktopName=local?.name;
+   if(local&&desktop.filter(x=>x.rootPaths.some(r=>p.paths.some(t=>same(t,r)))).length===1){
+    p.sidebarIndex=local.sidebarIndex;
+    if(local.name)p.name=local.name;
+   }
   }
   const distinct=uniqueThreads(ts);
   register(distinct);

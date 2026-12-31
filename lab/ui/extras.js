@@ -160,7 +160,7 @@ function modeMenu(){
  for(const [id,[title,key,hint]] of Object.entries(modes)){
   const b=btn('',()=>{
    if(writing||current?.busy)return;
-   localStorage.setItem(modeKey(),id);drawMode();close();
+   if(mode!==id)clearHold();localStorage.setItem(modeKey(),id);drawMode();close();
    if(id!=='pc'&&!Pad.overlay())menu('开启悬浮控制条',[['打开系统设置',()=>Pad.permission()]],'请允许 Codex 显示在其他应用上层，方便随时暂停、停止和返回。')
   },key,'targetChoice');
   const group=el('span','modeText');group.append(el('strong','',title),el('small','',hint));b.append(group);
@@ -197,6 +197,7 @@ function decorateThread(b){
  if(kind==='running')queueMicrotask(spinRings);
 }
 function updateBadges(r,opened=false){
+ if(r.projectStamp&&r.projectStamp!==db.projectStamp&&!loading)catalog().catch(()=>{});
  if(!r.badges)return;
  const previous=db.badges;db.badges=r.badges;
  const done=r.badges.done[tid];

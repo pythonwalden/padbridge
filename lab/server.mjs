@@ -1,18 +1,19 @@
+import {writerBusy,releaseWriter,checkWriter} from './writer.mjs';
 import {screenPreview} from './screen-preview.mjs';
 import {summarize} from './activity-summary.mjs';
 import {queueRow,ownedRows,cancelRow} from './followups.mjs';
-import {target,insert} from './steering.mjs';
+import {target,insert,interruptTarget,interrupt} from './steering.mjs';
 import {changeViews} from './changes.mjs';
 const changes=changeViews();
 import {gallery,tabletInput} from './gallery.mjs';
 import {sidebar} from './sidebar.mjs';
 import {controller,sessionFlags,turnConfig,targetContext,confirmTool} from './control.mjs';
 import {reader} from './idle.mjs';
-import {activeTurn} from './activity.mjs';
+import {activeTurn,wasAborted} from './activity.mjs';
 import {upload,parts} from './uploads.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {startRelay} from './network.mjs';
-import {windowOfTurns,historySize} from './window.mjs';
+import {latestTurn,windowOfTurns,historySize} from './window.mjs';
 import {batches} from './desktop-batch.mjs';
 import {sharedRead,requestLedger,monitorFailures} from './reliability.mjs';
 import {maintainUsb} from './usb-watch.mjs';
@@ -121,9 +122,13 @@ ensureLimits();
 const user=t=>t.items.find(i=>i.type==='userMessage')?.content?.map(c=>c.text).join('')||'';
 const agent=t=>t.items.filter(i=>i.type==='agentMessage').at(-1)?.text||'';
 function stamp(file){try{const st=statSync(file);return st.size+':'+st.mtimeMs}catch{return null}}
-async function recent(id){
+async function recent(id,s){
  const {thread}=await a.rpc('thread/read',{threadId:id,includeTurns:false});
  const mark=stamp(thread.path);
+ if(s?.tailId&&s.logPath===thread.path&&Date.now()-s.windowAt<60000){
+  const last=await latestTurn(a.rpc,id,s.tailId).catch(()=>null);
+  if(last)return {...thread,turns:[last],incremental:true,older:s.older,mark};
+ }
  const page=await windowOfTurns(a.rpc,id);
  return {...thread,...page,mark};
 }
@@ -140,8 +145,14 @@ function render(s,t){
  }
  const item=liveQuestion(last,s.active);
  s.desktopQuestion=!s.owned&&item&&item.id!==s.answered?item.questions.map(q=>q.title).join('\n'):null;
+ const prefix=t.incremental?s.messages.slice(0,s.tailOffset):[];
+ if(!t.incremental){s.tailId=last?.id;s.windowAt=Date.now()}
  const referenced=new Map();
- s.messages=t.turns.slice(-historySize).flatMap(turn=>summarize(turn.items,turn===last&&s.active).flatMap(i=>{
+ for(const row of prefix)if(row.role==='assistant')for(const im of row.linked||[])referenced.set(im.href,im);
+ const rows=prefix;
+ for(const turn of t.turns.slice(-historySize)){
+  if(turn===last)s.tailOffset=rows.length;
+  const items=summarize(turn.items,turn===last&&s.active).flatMap(i=>{
   if(i.type==='activitySummary')return [{role:'activity',text:i.text}];
   if(i.type==='agentMessage'&&i.text){
    const linked=photos.linked(t.cwd||s.path,i.text);
@@ -158,7 +169,10 @@ function render(s,t){
    return [{role:'files',text:files.map(f=>f.label+' '+f.path).join('\n'),files}];
   }
   return [];
- }));
+  });
+  for(const item of items)rows.push(item);
+ }
+ s.messages=rows;
  if(s.partial?.complete&&s.messages.some(m=>m.id===s.partial.id))s.partial=null;
  const nextRevision=revision(s.messages);
  if(s.revision!==nextRevision)s.progress=Date.now();
@@ -166,11 +180,19 @@ function render(s,t){
  s.title=t.name||t.preview?.slice(0,90)||s.messages.find(m=>m.role==='user')?.text.slice(0,90)||s.title;s.last=Date.now();
 }
 const config=(s)=>({cwd:s.path,...turnConfig(s.pad?.mode),...(s.project?{projectId:s.project}:{})});
-let directory;
+let directory,projectStamp,nextProjectRead=0;
+function sidebarStamp(force=false){
+ if(force||Date.now()>=nextProjectRead){
+  nextProjectRead=Date.now()+4000;
+  const rows=desktopProjects();
+  if(rows)projectStamp=revision(rows.map(p=>[p.id,p.name,p.rootPaths,p.sidebarIndex]));
+ }
+ return projectStamp;
+}
 const refresh=sharedRead(async()=>{
  directory=await space.catalog();
  if(!defaultModel)defaultModel=(await a.rpc('config/read',{}).catch(()=>null))?.config?.model||'';
- return {...directory,defaultModel,badges:badges.list(states),quota,windows,waiting:waiting(),service:grouping.service,warning:grouping.warning||process.env.PAD_PROTOCOL_WARNING};
+ return {...directory,projectStamp:sidebarStamp(true),defaultModel,badges:badges.list(states),quota,windows,waiting:waiting(),service:grouping.service,warning:grouping.warning||process.env.PAD_PROTOCOL_WARNING};
 });
 const waiting=()=>Object.values(states).filter(s=>s.question||s.desktopQuestion).map(s=>s.threadId);
 const recheck=sharedRead(async id=>{
@@ -179,7 +201,7 @@ const recheck=sharedRead(async id=>{
  if(s.mark&&stamp(s.logPath)===s.mark&&Date.now()-s.last<30000)return;
  s.polling=true;
  try{
-  const before=s.revision,t=await recent(id);
+  const before=s.revision,t=await recent(id,s);
   if(!same(t.cwd,s.path))throw Error('会话位置已变化');
   if(before===s.revision&&!s.busy&&!s.pending&&!s.waitTurn)render(s,t);
  }finally{s.polling=false}
@@ -217,6 +239,7 @@ async function run(s,action,value,accepted,args){
  if(!s.fresh&&t.projectId&&t.projectId!==s.project)throw Error('会话项目已变化，请重新选择');
  if(!same(t.cwd,s.path))throw Error('会话工作目录已变化');
  const previous=t.turns.at(-1);
+ if(args.expected&&args.expected!==previous?.id)throw Error('会话已有新消息，草稿已保留');
  if(!s.fresh){
   if((await queue(threadId)).length)throw Error('已有消息排队，本次未发送');
   if(!['completed','interrupted','failed'].includes(previous?.status))throw Error('任务仍在执行，请刷新后插话');
@@ -230,9 +253,9 @@ async function run(s,action,value,accepted,args){
    if(resumed.thread.turns.length!==n||resumed.thread.turns.at(-1).id!==t.turns.at(-1).id)throw Error('会话已变化，请刷新');
    if(resumed.thread.status?.type==='active'||resumed.thread.turns.at(-1).status==='inProgress'||(await queue(threadId)).length)throw Error('会话状态已改变，请刷新');
   }catch(e){
-   if(!e.message.includes('already has an active writer'))throw e;
+   if(!writerBusy(e))throw e;
    if(previous.status==='interrupted'&&activeTurn(t,previous))throw Error('电脑仍在执行，暂不能另起一轮');
-   if(s.pad)throw Error('电脑正在占用这条会话，请另开会话控制平板');
+   if(s.pad)throw Object.assign(Error('等待电脑释放会话'),{lockedTurn:previous.id});
    s.worker.close();s.worker=null;native=true;
   }
  }
@@ -255,7 +278,7 @@ async function run(s,action,value,accepted,args){
  }
  s.messages=[...(s.messages||[]),{role:'user',text:visible(prompt),images:photos.images(input),linked:[]}];
  s.revision=revision(s.messages);
- let grouped=false;
+ let grouped=false,observed;
  const monitor=monitorFailures();
  accepted();
  for(let i=0;i<7200;i++){
@@ -273,15 +296,22 @@ async function run(s,action,value,accepted,args){
   }
   if(!native&&i&&!s.dirty&&i%6!==0&&s.worker?.alive())continue;
   s.dirty=false;
-  let now;
-  try{now=native?await read(threadId):(await s.worker.rpc('thread/read',{threadId,includeTurns:true})).thread}
+  let now,delta;
+  try{
+   if(observed&&observed===s.tailId&&i%30!==0){
+    delta=await latestTurn(native?a.rpc:s.worker.rpc,threadId,observed).catch(()=>null);
+   }
+   if(delta&&!native&&delta.status==='interrupted')delta=null;
+   now=delta?{turns:[delta],incremental:true,path:s.logPath,older:s.older}:
+    native?await read(threadId):(await s.worker.rpc('thread/read',{threadId,includeTurns:true})).thread;
+  }
   catch(e){s.status=monitor.failed(e,native||s.worker?.alive());continue}
   monitor.ok();
   if(s.status==='读取进度失败 · 正在重试')s.status=native?'桌面执行中':'本机后台执行中';
 
-  const turn=now.turns.slice(n).find(x=>turnId?x.id===turnId:user(x)===prompt);
+  const turn=delta||now.turns.slice(n).find(x=>turnId?x.id===turnId:user(x)===prompt);
   if(turn){
-   render(s,now);
+   observed=turn.id;render(s,now);
    if(!n&&s.owned&&s.project&&!grouped&&s.autoGroup&&turn.items.some(x=>x.type==='userMessage')&&(i===0||i%6===0)){
     try{await confirmNewProject(a.rpc,s);grouping.add(s);grouped=true}catch{}
    }
@@ -294,7 +324,10 @@ async function run(s,action,value,accepted,args){
     }
     console.log(s.status,turn.id);return;
    }
-   if(turn.status==='failed'||(!native&&turn.status==='interrupted'))throw Error('任务失败或中断');
+   if(turn.status==='interrupted'&&(!native||wasAborted(now,turn))){
+    s.active=false;s.liveTurnId=null;s.status='已中断 · 可以继续发送';return;
+   }
+   if(turn.status==='failed')throw Error('任务执行失败');
    const item=liveQuestion(turn);
    if(item&&native){if(!s.pending&&s.answered!==item.id)s.status='桌面已提问 · 等待连接，未连接时请在电脑回答';continue}
    if(item?.questions.length===1&&!s.pending&&item.id!==s.answered){
@@ -314,9 +347,13 @@ function launch(s,action,value,args){
  if(!s.fresh)s.pad=pad.claim(args);
  s.busy=true;s.progress=Date.now();s.retrying=false;s.partial=null;s.status='正在提交';
  return new Promise((resolve,reject)=>{
- run(s,action,value,resolve,args).catch(e=>{reject(e);console.log(e.message);s.status='未确认完成 · '+e.message.slice(0,100)}).finally(()=>{
+ let submitted=false;
+ run(s,action,value,()=>{submitted=true;resolve()},args).catch(e=>{
+  reject(e);console.log(e.message);
+  s.status=e.lockedTurn?'':(submitted?'执行中断 · ':'未发送 · ')+e.message.slice(0,100);
+ }).finally(()=>{
   pad.release(s.pad);s.pad=null;
-  if(s.worker){s.worker.close();s.worker=null;s.owned=false;console.log('released',s.threadId)}
+  if(s.worker){void releaseWriter(s.worker,s.owned?s.threadId:null);s.worker=null;s.owned=false;console.log('released',s.threadId)}
   if(s.pending?.relay)s.pending.cancel();
   s.busy=false;s.runningId=null;s.partial=null;s.retrying=false;
   s.pending=null;s.question=null;
@@ -343,7 +380,7 @@ setInterval(async()=>{
   s.polling=true;
   try{
    if(!s.waitTurn&&s.mark&&Date.now()-s.last<30000&&stamp(s.logPath)===s.mark)continue;
-   const before=s.revision,t=await recent(s.threadId);
+   const before=s.revision,t=await recent(s.threadId,s);
    if(before===s.revision&&!s.busy&&!s.pending){
     render(s,t);
     const last=t.turns.at(-1);
@@ -396,7 +433,7 @@ createServer(async(req,res)=>{
   if(action==='upload')return out(upload(base,args));
   if(action==='results')return out({done:args.ids.slice(0,50).filter(id=>typeof id==='string'&&finished.get(id))});
   if(action==='catalog'||action==='state'||action==='pulse')tabletSeen=Date.now();
-  if(action==='pulse')return out({waiting:waiting(),badges:badges.list(states)});
+  if(action==='pulse')return out({projectStamp:sidebarStamp(),waiting:waiting(),badges:badges.list(states)});
   if(action==='catalog'){
    ensureLimits();
    const result=await refresh(),tag=revision(result);
@@ -428,10 +465,25 @@ createServer(async(req,res)=>{
     s.nextQueueCheck=Date.now()+2000;
    }
   }
-  if(action==='state'&&(!args.revision||Date.now()-s.viewed>11000))await recheck(tab);
+  if(action==='state'&&(!args.revision||Date.now()-s.viewed>11000||Date.now()-s.last>1500))await recheck(tab);
   s.viewed=Date.now();
   if(action!=='state'){
    if(tab===grouping.service)throw Error('此会话专用于自动归组');if(!same(s.path,args.path))throw Error('项目位置不一致');
+   if(action==='interrupt'){
+    await interrupt(s,args.turnId,a);
+    return out({requested:true});
+   }
+   if(action==='writerReady'){
+    if(!args.expected||args.expected!==s.tailId)return out({changed:true});
+    if(s.busy||s.active||s.pending||s.checking||Date.now()<s.nextProbe)return out({ready:false});
+    s.checking=true;s.nextProbe=Date.now()+6000;
+    try{
+     const last=await latestTurn(a.rpc,tab,args.expected);
+     if(!last)return out({changed:true});
+     if(activeTurn({path:s.logPath},last)||(await queue(tab)).length)return out({ready:false});
+     return out({ready:await checkWriter(connect,tab)});
+    }finally{s.checking=false}
+   }
    if(action==='cancelQueued'){
     const deleted=await cancelRow(s,args.queueId,a.rpc,seen);
     return out({deleted});
@@ -469,8 +521,14 @@ createServer(async(req,res)=>{
   const quiet=Date.now()-(s.progress||0);
   if((s.busy||s.active||s.waitTurn)&&quiet>8000)checkRoute();
   const warning=s.retrying?'Codex 正在重试连接':quiet>8000&&unreachable?'电脑访问服务异常 · 等待同步':'';
-  res.end(JSON.stringify({steerId:target(s),desktopTurn:!!target(s)&&!s.owned,queued:s.followups?.size||0,queueItems:Array.from(s.followups||[],([id,text])=>({id,text})),groupPending:!!s.groupAt&&Date.now()-s.groupAt>25000,warning,partial:s.partial,model:s.model,badges:badges.list(states),title:s.title,status:s.status,revision:s.revision,unchanged,messages:unchanged?undefined:s.messages,older:s.older,path:s.path,busy:s.busy||!!s.waitTurn||!!s.active,question:s.question,desktopQuestion:s.question?null:s.desktopQuestion,ready:!s.active&&!s.busy&&!s.pending&&!s.waitTurn&&!s.desktopQuestion,waiting:waiting(),quota}));
- }catch(e){res.end(JSON.stringify({error:e.message}))}
+  const state={projectStamp:sidebarStamp(),interruptId:interruptTarget(s),steerId:target(s),desktopTurn:!!target(s)&&!s.owned,queued:s.followups?.size||0,queueItems:Array.from(s.followups||[],([id,text])=>({id,text})),groupPending:!!s.groupAt&&Date.now()-s.groupAt>25000,warning,partial:s.partial,model:s.model,badges:badges.list(states),title:s.title,status:s.status,revision:s.revision,unchanged,messages:unchanged?undefined:s.messages,older:s.older,path:s.path,busy:s.busy||!!s.waitTurn||!!s.active,question:s.question,desktopQuestion:s.question?null:s.desktopQuestion,ready:!s.active&&!s.busy&&!s.pending&&!s.waitTurn&&!s.desktopQuestion,waiting:waiting(),quota};
+  if(action==='state'&&args.compact===true){
+   const stamp=revision({...state,unchanged:undefined,messages:undefined});
+   if(unchanged&&args.stamp===stamp)return out({same:true});
+   state.stamp=stamp;
+  }
+  out(state);
+ }catch(e){res.end(JSON.stringify({error:e.message,lockedTurn:e.lockedTurn}))}
 }).listen(19763,'127.0.0.1',()=>{maintainUsb(process.env.PAD_USB_SERIAL);try{startRelay(base,key)}catch{console.warn('relay configuration unavailable')}console.log('ready')});
 
 

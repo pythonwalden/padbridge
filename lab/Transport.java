@@ -55,7 +55,7 @@ final class Transport {
   if(secret==null||secret.length!=32||!Key.RELAY.startsWith("https://"))throw new IOException();
   byte[] iv=new byte[12];random.nextBytes(iv);
   String id=Base64.encodeToString(iv,Base64.NO_WRAP);
-  JSONObject req=new JSONObject().put("time",System.currentTimeMillis()).put("body",body);
+  JSONObject req=new JSONObject().put("time",System.currentTimeMillis()).put("body",body).put("compression","gzip");
   Cipher g=Cipher.getInstance("AES/GCM/NoPadding");
   SecretKeySpec key=new SecretKeySpec(secret,"AES");
   g.init(Cipher.ENCRYPT_MODE,key,new GCMParameterSpec(128,iv));g.updateAAD("pad-request-v1".getBytes(UTF));
@@ -68,8 +68,20 @@ final class Transport {
    if(data.length<29)throw new IOException();
    g.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,data,0,12));
    g.updateAAD(("pad-response-v1:"+id).getBytes(UTF));
-   String result=new String(g.doFinal(data,12,data.length-12),UTF);remote=true;return result;
+   String result=decodeReply(g.doFinal(data,12,data.length-12));remote=true;return result;
   }finally{h.disconnect();}
+ }
+ private static String decodeReply(byte[] data)throws IOException{
+  if(data.length<2||data[0]!=(byte)0x1f||data[1]!=(byte)0x8b)return new String(data,UTF);
+  try(java.util.zip.GZIPInputStream in=new java.util.zip.GZIPInputStream(new ByteArrayInputStream(data))){
+   ByteArrayOutputStream out=new ByteArrayOutputStream();
+   byte[] buf=new byte[16384];int n;
+   while((n=in.read(buf))!=-1){
+    if(out.size()+n>8*1024*1024)throw new IOException("reply too large");
+    out.write(buf,0,n);
+   }
+   return out.toString("UTF-8");
+  }
  }
  boolean isRemote(){return remote;}
  private static boolean readOnly(String body)throws Exception{

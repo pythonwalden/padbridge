@@ -36,3 +36,22 @@ test('拒绝重复游标及不兼容的历史返回格式',async()=>{
  await assert.rejects(windowOfTurns(async()=>({data:[],nextCursor:'old'}),'t','old'));
  await assert.rejects(windowOfTurns(async()=>({}),'t'));
 });
+
+import {relayPayload} from './network.mjs';
+import {gunzipSync} from 'node:zlib';
+import {latestTurn} from './window.mjs';
+test('仅新客户端启用响应压缩，兼容短包、旧版与中文',async()=>{
+ const text='对话内容🌲'.repeat(1200);
+ assert.equal(await relayPayload(text,false),text);
+ assert.equal(await relayPayload('ok',true),'ok');
+ assert.equal(gunzipSync(await relayPayload(text,true)).toString(),text);
+ assert.equal(accept(key,request(),new Map()).compressed,false);
+ const wire=seal(key,JSON.stringify({time:Date.now(),body:'{}',compression:'gzip'}),'pad-request-v1');
+ assert.equal(accept(key,wire,new Map()).compressed,true);
+});
+test('单轮刷新要求会话、轮次和内容匹配，换轮或空页回退',async()=>{
+ const turn={id:'one',items:[]},rpc=async(m,p)=>{assert.equal(p.threadId,'a');assert.equal(p.limit,1);assert.equal(p.deferImages,true);return {data:[turn]}};
+ assert.equal(await latestTurn(rpc,'a','one'),turn);
+ assert.equal(await latestTurn(rpc,'a','two'),null);
+ assert.equal(await latestTurn(async()=>({data:[]}),'a','one'),null);
+});
