@@ -1,3 +1,4 @@
+import {queueRow,ownedRows,cancelRow} from './followups.mjs';
 import {target,insert} from './steering.mjs';
 import {changeViews} from './changes.mjs';
 const changes=changeViews();
@@ -413,10 +414,21 @@ createServer(async(req,res)=>{
    await openThread(row.id);return out({ok:true});
   }
   const s=states[tab]||await existing(tab);
+  if(!s.followups&&action==='state'&&tab!==grouping.service){
+   const data=await queue(tab).catch(()=>null);
+   if(data&&!s.followups){
+    s.followups=new Map(ownedRows(data,seen).map(q=>[q.id,q.text]));
+    s.nextQueueCheck=Date.now()+2000;
+   }
+  }
   if(action==='state'&&(!args.revision||Date.now()-s.viewed>11000))await recheck(tab);
   s.viewed=Date.now();
   if(action!=='state'){
    if(tab===grouping.service)throw Error('此会话专用于自动归组');if(!same(s.path,args.path))throw Error('项目位置不一致');
+   if(action==='cancelQueued'){
+    const deleted=await cancelRow(s,args.queueId,a.rpc,seen);
+    return out({deleted});
+   }
    if(action==='answer')await answer(s,id,value);
    else if(action==='steer'){
     if(!value.trim())throw Error('请输入补充内容');
@@ -426,7 +438,7 @@ createServer(async(req,res)=>{
      return same(t.cwd,s.path)&&last?.id===args.turnId&&activeTurn(t,last)&&!liveQuestion(last,true);
     });
     if(queued){
-     (s.followups??=new Map()).set(queued,visible(input[0].text).split('[平板附件')[0].replace(/^[\s\S]*<\/response-annotations>/,'').trim().slice(0,80));
+     (s.followups??=new Map()).set(queued,queueRow(queued,visible(input[0].text)).text);
      s.nextQueueCheck=Date.now()+1200;
     }else{
      s.progress=Date.now();s.dirty=true;
@@ -450,7 +462,7 @@ createServer(async(req,res)=>{
   const quiet=Date.now()-(s.progress||0);
   if((s.busy||s.active||s.waitTurn)&&quiet>8000)checkRoute();
   const warning=s.retrying?'Codex 正在重试连接':quiet>8000&&unreachable?'电脑访问服务异常 · 等待同步':'';
-  res.end(JSON.stringify({steerId:target(s),desktopTurn:!!target(s)&&!s.owned,queued:s.followups?.size||0,queuePreview:s.followups?.size?[...s.followups.values()].at(-1):'',groupPending:!!s.groupAt&&Date.now()-s.groupAt>25000,warning,partial:s.partial,model:s.model,badges:badges.list(states),title:s.title,status:s.status,revision:s.revision,unchanged,messages:unchanged?undefined:s.messages,older:s.older,path:s.path,busy:s.busy||!!s.waitTurn||!!s.active,question:s.question,desktopQuestion:s.question?null:s.desktopQuestion,ready:!s.active&&!s.busy&&!s.pending&&!s.waitTurn&&!s.desktopQuestion,waiting:waiting(),quota}));
+  res.end(JSON.stringify({steerId:target(s),desktopTurn:!!target(s)&&!s.owned,queued:s.followups?.size||0,queueItems:Array.from(s.followups||[],([id,text])=>({id,text})),groupPending:!!s.groupAt&&Date.now()-s.groupAt>25000,warning,partial:s.partial,model:s.model,badges:badges.list(states),title:s.title,status:s.status,revision:s.revision,unchanged,messages:unchanged?undefined:s.messages,older:s.older,path:s.path,busy:s.busy||!!s.waitTurn||!!s.active,question:s.question,desktopQuestion:s.question?null:s.desktopQuestion,ready:!s.active&&!s.busy&&!s.pending&&!s.waitTurn&&!s.desktopQuestion,waiting:waiting(),quota}));
  }catch(e){res.end(JSON.stringify({error:e.message}))}
 }).listen(19763,'127.0.0.1',()=>{maintainUsb(process.env.PAD_USB_SERIAL);try{startRelay(base,key)}catch{console.warn('relay configuration unavailable')}console.log('ready')});
 

@@ -19,7 +19,8 @@ export function requestLedger(file){
  const insert=db.prepare('INSERT OR IGNORE INTO claims VALUES(?,?)');
  const prune=db.prepare('DELETE FROM claims WHERE at_ms < ?');
  let next=0;
- return {close:()=>db.close(),claim(id,now=Date.now()){
+ const exists=db.prepare('SELECT 1 FROM claims WHERE id=?');
+ return {has:id=>!!exists.get(id),close:()=>db.close(),claim(id,now=Date.now()){
   if(typeof id!=='string'||!id.trim()||id.length>128)throw Error('请求编号无效');
   if(now>=next){prune.run(now-86400000);next=now+3600000}
   if(!insert.run(id,now).changes)throw Error('重复提交');

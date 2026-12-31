@@ -46,6 +46,11 @@ function markdown(b,text,linked=[]){
   if(!im.caption){marker.replaceWith(photoButton(im));continue}
   const link=el('button','pictureLink',im.caption);
   link.type='button';link.title=im.name;
+  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  icon.setAttribute('viewBox','0 0 16 16');icon.setAttribute('aria-hidden','true');
+  const path=document.createElementNS(icon.namespaceURI,'path');
+  path.setAttribute('d','M4 1.75h8A2.25 2.25 0 0 1 14.25 4v8A2.25 2.25 0 0 1 12 14.25H4A2.25 2.25 0 0 1 1.75 12V4A2.25 2.25 0 0 1 4 1.75ZM2 11l3.75-4 4.5 4.7 1.7-1.8 2.15 2.3M11.8 5a1.05 1.05 0 1 1-2.1 0 1.05 1.05 0 1 1 2.1 0Z');
+  icon.append(path);link.prepend(icon);
   link.onclick=()=>openPhoto(im);
   marker.replaceWith(link);
  }

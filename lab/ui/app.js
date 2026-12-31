@@ -53,6 +53,39 @@ function renderModel(){
  const model=current?.model||thread()?.model||db.defaultModel||'Codex';
  $('modelname').textContent=model.replace(/^gpt-/,'GPT-').replace('-astra',' Astra');
 }
+icons.trash='M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7';
+icons.queue='M4 4v10q0 3 3 3h11M14 13l4 4-4 4M9 5h11M9 9h8';
+let renderedQueue='',cancelling=new Set();
+function drawQueue(){
+ const area=$('queued'),rows=current?.queueItems||[];
+ const signature=JSON.stringify([tid,rows,online,writing,stale,...cancelling]);
+ if(signature===renderedQueue)return;
+ const timeline=$('chat'),atBottom=timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<95;
+ renderedQueue=signature;area.hidden=!rows.length;
+ const tab=tid,cwd=path;
+ area.replaceChildren(...rows.map(({id,text})=>{
+  const row=el('div','queueRow');
+  const remove=icon(el('button','cancelQueued'),'trash');
+  remove.type='button';remove.title='取消排队';remove.setAttribute('aria-label','取消排队 '+text);
+  remove.disabled=writing||stale||!online||cancelling.has(id);
+  remove.onclick=async()=>{
+   if(tid!==tab||path!==cwd||cancelling.has(id))return;
+   cancelling.add(id);drawQueue();
+   try{
+    const result=await rpc('cancelQueued',{tab,path:cwd,queueId:id});
+    if(tid===tab&&current){
+     latestPoll++;
+     current.queueItems=(current.queueItems||[]).filter(x=>x.id!==id);
+     if(!result.deleted)say('已离开队列，未停止正在执行的任务');
+    }
+   }catch(e){if(tid===tab)say(e.message)}
+   finally{cancelling.delete(id);drawQueue();if(tid===tab)poll(true)}
+  };
+  row.append(icon(el('span'),'queue'),el('span','queueText',text),remove);
+  return row;
+ }));
+ if(atBottom)timeline.scrollTop=timeline.scrollHeight;
+}
 function ready(){
  const warning=!online?'电脑连接中断 · 正在重连':stale||waitingState?'等待同步…':current?.busy&&current.warning||'';
  document.documentElement.classList.toggle('uncertain',!!warning);
@@ -60,8 +93,7 @@ function ready(){
  $('status').classList.toggle('warn',!!warning);
 
 
- $('queued').hidden=!current?.queued;
- $('queued').textContent=current?.queued?'电脑已排队 '+current.queued+' 条 · '+(current.queuePreview||'等待电脑接收'):'';
+ drawQueue();
  $('mode').disabled=writing||!!current?.steerId;
  $('send').title=current?.steerId?'插话':'发送';
  const active=thinking(current,online,!!warning||writing);
@@ -348,7 +380,7 @@ function show(r){
   const q=$('question');q.replaceChildren();q.hidden=!r.question&&!r.desktopQuestion;if(r.desktopQuestion)q.append(el('small','','电脑正在提问 · 暂未连接平板回答'),el('b','',r.desktopQuestion),btn('在电脑打开此问题',openSelected,'monitor'));
   if(r.question){q.append(el('small','','问题'),el('b','',r.question.question));r.question.options.forEach((opt,i)=>q.append(btn((i+1)+'　'+opt,()=>submit(opt))))}
  }
- $('draft').placeholder=r.question?'也可以自行撰写回复':r.desktopTurn?'补充要求，电脑将在本轮结束后接着处理':r.steerId?'补充要求，发送后加入当前任务':'和 Codex 一起工作';
+ $('draft').placeholder=r.question?'也可以自行撰写回复':r.desktopTurn?'补充要求，发送后排队':r.steerId?'补充要求，发送后加入当前任务':'和 Codex 一起工作';
  $('current').textContent=r.title||thread()?.name||'新聊天';
  updateBadges(r,true)
  if(followId===tid&&tid&&!r.busy&&!document.hidden&&r.status==='已完成'&&thread()){
@@ -397,7 +429,7 @@ const draft=$('draft'),original=draft.value,feed=$('feed'),empty=feed.querySelec
    if(!db.threads.some(t=>t.id===r.id))db.threads.unshift({id:r.id,project:pid,path,name:text.slice(0,80),model:r.model});
    select(pid,r.id,path);feed.replaceChildren(bubble);bubble.classList.remove('outgoing');chat.scrollTop=chat.scrollHeight;setTimeout(()=>catalog().catch(()=>{}),2000);
    if(localStorage.follow==='yes')followId=r.id;
-  }else {show(r);if(steer&&r.queued)say("电脑已排队，本轮结束后继续")}
+  }else show(r)
  }catch(e){
   if(!accepted){bubble.remove();if(empty)feed.append(empty);draft.value=original;chips();showQuote();if(began)Pad.abort(nonce)}
   say(e.message)

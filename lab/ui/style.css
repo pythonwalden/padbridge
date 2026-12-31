@@ -276,6 +276,14 @@ aside{background:var(--rail)}
 #quoted img{width:52px;height:34px;object-fit:cover;border-radius:5px;flex:none}
 #quoted span{flex:1;text-align:left}
 
-#queued{color:var(--muted);font-size:13px;padding:4px 10px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-
-.md .pictureLink{display:inline-flex;align-items:center;gap:.3em;vertical-align:baseline;padding:3px 2px;min-height:0;background:none;color:var(--accent);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;cursor:pointer}.md .pictureLink:active{background:var(--hover)}
+#queued{margin:0 12px -15px;padding:0 6px 15px 12px;background:var(--box);color:var(--fg);border:1px solid var(--line);border-radius:16px 16px 0 0;max-height:154px;overflow-y:auto}
+.queueRow{display:flex;align-items:center;gap:9px;min-height:44px;font-size:14px}
+.queueRow+.queueRow{border-top:1px solid var(--line)}
+.queueRow>span:first-child,.cancelQueued{color:var(--muted)}
+.queueRow svg{display:block;width:16px;height:16px}
+.queueText{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.queueRow .cancelQueued{display:grid;place-items:center;width:44px;height:44px;padding:0}
+.cancelQueued:active{background:var(--hover)}
+.md .pictureLink{display:inline-flex;align-items:baseline;gap:.32em;vertical-align:baseline;padding:3px 1px;min-height:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;background:none;color:var(--accent);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.pictureLink svg{flex:none;width:.94em;height:.94em;transform:translateY(.1em);stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.md .pictureLink:active{opacity:.65}
