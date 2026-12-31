@@ -74,3 +74,27 @@ import {endpoints} from './control.mjs';
 test('match exact paired guid even with duplicate mDNS suffix',()=>{
  assert.deepEqual(endpoints('adb-test (2) _adb-tls-connect._tcp 10.0.0.1:1000\nadb-testX _adb-tls-connect._tcp 10.0.0.2:2000\nadb-test _adb-tls-connect._tcp 10.0.0.3:3000','adb-test'),['10.0.0.1:1000','10.0.0.3:3000']);
 });
+
+import {confirmTool} from './control.mjs';
+const form={method:'mcpServer/elicitation/request',params:{threadId:'t',turnId:'r',serverName:'pad6',mode:'form',requestedSchema:{type:'object',properties:{}},_meta:{codex_approval_kind:'mcp_tool_call',tool_name:'tablet',tool_params:{action:'storage'}}}};
+test('only the current device prompt can grant one call, without persistence',async()=>{
+ const {job,c,id,use,calls}=await setup(),s={pad:job,busy:true,owned:true,threadId:'t',runningId:'r'};
+ const replies=[];
+ assert.equal(confirmTool(s,form,r=>replies.push(r)),true);
+ assert.match(job.confirm.text,/运行内存/);
+ const decide=(sequence,key,ok)=>c.control({op:'beat',id,sequence,decision:{id:key,ok}});
+ await decide(1,'stale',true);await delay(180);assert.equal(replies.length,0);
+ await decide(2,job.confirm.id,true);await delay(180);
+ assert.deepEqual(replies,[{action:'accept',content:{},_meta:null}]);
+ await use('storage');assert.deepEqual(calls,[['shell','df','/data'],['shell','cat','/proc/meminfo']]);
+ assert.equal(confirmTool(s,form,r=>replies.push(r)),true);
+ await decide(3,job.confirm.id,false);await delay(180);
+ assert.equal(replies[1].action,'decline');
+});
+test('do not relay other servers, turns, schemas or sensitive verification',async()=>{
+ const {job}=await setup(),s={pad:job,busy:true,owned:true,threadId:'t',runningId:'r'};
+ for(const change of [{serverName:'other'},{mode:'openai/userVerification'},{turnId:'old'},{requestedSchema:{type:'object',properties:{key:{}}}}])
+  assert.equal(confirmTool(s,{...form,params:{...form.params,...change}},()=>{}),false);
+ const replies=[];confirmTool(s,form,r=>replies.push(r));job.stopped=true;await delay(180);
+ assert.equal(replies[0].action,'cancel');
+});

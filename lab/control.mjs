@@ -6,6 +6,28 @@ import {randomUUID} from 'node:crypto';
 import {readFileSync,realpathSync,writeFileSync} from 'node:fs';
 const execute=promisify(execFile),delay=ms=>new Promise(r=>setTimeout(r,ms));
 const helper=fileURLToPath(new URL('./pad-tool.mjs',import.meta.url));
+const labels={status:'读取设备型号',battery:'读取电池状态',storage:'读取运行内存和存储空间',downloads:'列出下载目录',foreground:'查看前台应用',screen:'截取当前屏幕',settings:'打开系统设置',home:'返回主屏幕',back:'返回上一级',return:'返回平板客户端',launch:'打开应用',tap:'点击屏幕',swipe:'滑动屏幕',install:'请求安装应用',export:'请求导出文件'};
+export function confirmTool(s,m,reply){
+ const p=m.params,j=s.pad,meta=p?._meta;
+ if(m.method!=='mcpServer/elicitation/request'||!j||!s.busy||!s.owned||!s.runningId||p?.threadId!==s.threadId||p.turnId!==s.runningId||
+    p.serverName!=='pad6'||p.mode!=='form'||meta?.codex_approval_kind!=='mcp_tool_call'||meta.tool_name!=='tablet'||
+    p.requestedSchema?.type!=='object'||Object.keys(p.requestedSchema.properties||{}).length||j.stopped||j.confirm||s.pending)return false;
+ const {action,...args}=meta.tool_params||{};
+ if(!actions(j.mode).includes(action)||!labels[action])return false;
+ const confirmation={id:randomUUID(),text:labels[action]+(Object.keys(args).length?'\n'+JSON.stringify(args):'')};
+ const turn=s.runningId;
+ j.confirm=confirmation;
+ const deadline=Date.now()+45000;
+ const timer=setInterval(()=>{
+  const valid=s.busy&&s.owned&&s.pad===j&&s.runningId===turn&&j.confirm===confirmation&&!j.stopped&&Date.now()-j.seen<=8500&&Date.now()<deadline;
+  if(valid&&confirmation.result==null)return;
+  clearInterval(timer);
+  if(j.confirm===confirmation)j.confirm=null;
+  const ok=valid&&confirmation.result===true;
+  reply({action:ok?'accept':valid?'decline':'cancel',content:ok?{}:null,_meta:null});
+ },120);
+ return true;
+}
 export function actions(mode){
  const a=['status','battery','storage','downloads','foreground','settings','home','back','return','launch','tap','swipe','screen'];
  if(mode==='both')a.push('install','export');
@@ -97,7 +119,7 @@ export function controller(base,resolveDevice){
   if(!j.stopped&&Number.isSafeInteger(sequence)&&sequence>j.sequence){
    j.sequence=sequence;j.seen=Date.now();j.live=true;
    j.paused=op==='pause';
-   if(decision&&j.confirm?.id===decision.id)j.confirm.result=!!decision.ok;
+   if(decision&&j.confirm?.id===decision.id)j.confirm.result=decision.ok===true;
   }
   return {ended:!!j.stopped,paused:!!j.paused,label:j.label,confirm:j.confirm};
  }
@@ -145,6 +167,12 @@ export function controller(base,resolveDevice){
     return {type:'image',mimeType:'image/png',data:data.toString('base64')};
    }
    const result=op==='install'?await run(['install','-r',file],{timeout:45000}):op==='export'?await run(['push',file,'/sdcard/Download/Pad-'+randomUUID().slice(0,6)+'-'+file.split(/[\\/]/).pop()],{timeout:45000}):await run(['shell',...shell[op]]);
+   if(op==='storage'){
+    await gate(j);
+    const ram=await run(['shell','cat','/proc/meminfo']);
+    const memory=ram.split(/\r?\n/).filter(line=>/^(MemTotal|MemAvailable|MemFree|SwapTotal|SwapFree):/.test(line)).join('\n');
+    return {type:'text',text:'运行内存 (RAM)\n'+(memory||'不可用')+'\n存储空间 (/data)\n'+result.slice(0,500)};
+   }
    let text=op==='foreground'?result.split('\n').find(l=>l.includes('topResumedActivity'))||'无法确认前台应用':result.slice(0,3500);
    return {type:'text',text:text||'命令已发出，请验证结果'};
   }finally{j.locked=false;j.label='正在思考'}
@@ -158,7 +186,7 @@ export function controller(base,resolveDevice){
    if(id==null){res.writeHead(202);res.end();return}
    let result={};
    if(method==='initialize')result={protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'pad6',version:'1'}};
-   if(method==='tools/list')result={tools:[{name:'tablet',description:'操作已配对的小米平板。每次一步。screen 截图，foreground 查看前台，return 返回 Codex，launch 传 package 包名，tap/swipe 使用截图物理坐标，export 复制到下载目录，install 安装，文件传项目相对路径。',inputSchema:{type:'object',properties:{action:{type:'string',enum:actions(j.mode)},package:{type:'string'},file:{type:'string'},x:{type:'integer'},y:{type:'integer'},toX:{type:'integer'},toY:{type:'integer'}},required:['action'],additionalProperties:false}}]};
+   if(method==='tools/list')result={tools:[{name:'tablet',description:'操作已配对的小米平板。每次一步。storage 同时读取 RAM 运行内存与磁盘空间，screen 截图，foreground 查看前台，return 返回 Codex，launch 传 package 包名，tap/swipe 使用截图物理坐标，export 复制到下载目录，install 安装，文件传项目相对路径。',inputSchema:{type:'object',properties:{action:{type:'string',enum:actions(j.mode)},package:{type:'string'},file:{type:'string'},x:{type:'integer'},y:{type:'integer'},toX:{type:'integer'},toY:{type:'integer'}},required:['action'],additionalProperties:false}}]};
    if(method==='tools/call'){
     try{if(params.name!=='tablet')throw Error('未知工具');result={content:[await act(j,params.arguments)]}}
     catch(e){result={isError:true,content:[{type:'text',text:e.code?'无线操作失败，请检查连接':e.message}]}}

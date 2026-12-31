@@ -5,7 +5,7 @@ import {changeViews} from './changes.mjs';
 const changes=changeViews();
 import {gallery,tabletInput} from './gallery.mjs';
 import {sidebar} from './sidebar.mjs';
-import {controller,sessionFlags,targetContext} from './control.mjs';
+import {controller,sessionFlags,targetContext,confirmTool} from './control.mjs';
 import {reader} from './idle.mjs';
 import {activeTurn} from './activity.mjs';
 import {upload,parts} from './uploads.mjs';
@@ -35,6 +35,7 @@ let tabletSeen=0;
 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function request(s,m,reply){
+ if(confirmTool(s,m,reply))return true;
  if(m.method!=='item/tool/requestUserInput'||m.params.threadId!==s.threadId||!s.busy||s.pending)return false;
  const qs=m.params.questions;
  if(!Array.isArray(qs)||!qs.length||qs.some(q=>q.isSecret))return false;
