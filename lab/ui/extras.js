@@ -6,6 +6,7 @@ function meter(){
  $('account').title=w?(w.windowDurationMins===10080?'每周限额':'额度')+' · 剩余 '+(100-w.usedPercent)+'%':'电脑连接';
 }
 function markdown(b,text,linked=[]){
+ text=cleanReply(text,'markdown');
  const renderer=new marked.Renderer(),refs=[];
  renderer.image=token=>{
   const im=linked.find(img=>img.href===token.href);
@@ -238,14 +239,14 @@ function readable(text){
  const pairs=answerPairs(text);
  if(pairs)return pairs.map(x=>x.question+'\n'+x.answer).join('\n');
  const parsed=quotedMessage(splitAttachment(text)?.body??text);
- return [...parsed.quotes.map(x=>'> '+x.text+(x.comment?'\n'+x.comment:'')),parsed.body].join('\n');
+ return [...parsed.quotes.map(x=>'> '+cleanReply(x.text)+(x.comment?'\n'+x.comment:'')),parsed.body].join('\n');
 }
 function quoteImages(text){
  return (current?.messages||[]).flatMap(m=>m.linked||[]).filter(im=>text.includes(im.href));
 }
 function renderReference(text,linked=[]){
  const wrap=el('div','reference'),excerpt=el('div','excerpt');
- try{markdown(excerpt,cleanReply(text),linked)}catch{excerpt.textContent=text}
+ try{markdown(excerpt,text,linked)}catch{excerpt.textContent=cleanReply(text)}
  const photos=Array.from(excerpt.querySelectorAll('button.photo'));
  const head=el('div','refHead','引用 · Codex');
  wrap.append(head);
@@ -267,7 +268,7 @@ function showQuote(){
  const q=$('quoted'),text=localStorage.getItem('quote:'+draftKey());
  q.hidden=!text;q.textContent='';
  if(text){
-  const preview=el('div');try{markdown(preview,text)}catch{preview.textContent=text}
+  const preview=el('div');try{markdown(preview,text)}catch{preview.textContent=cleanReply(text)}
   const image=quoteImages(text)[0];
   if(image){
    const thumb=el('img');thumb.alt='图片';

@@ -37,8 +37,58 @@ function quotedMessage(text){
   return {body:m[2],quotes:items.map(x=>({text:x.text,comment:typeof x.comment==='string'?x.comment:''}))};
  }catch{return {body:text,quotes:[]}}
 }
-function cleanReply(text){
- return text.split(/(\x60\x60\x60[\s\S]*?\x60\x60\x60)/).map((s,i)=>i%2?s:s.replace(/:codex-annotation\{index="\d+"(?:\s+id="[^"]*")?\}/g,'')).join('');
+// Format desktop directives only in prose. Never interpret paths as links or HTML.
+function directiveLabel(kind,body,mode){
+ if(kind==='codex-annotation')return '';
+ const fields=Object.create(null);
+ for(const m of body.matchAll(/([\w-]+)\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s}]+))/g)){
+  fields[m[1]]= (m[2]??m[3]??m[4]).replace(/\\(["'\\])/g,'$1');
+ }
+ const file=fields.path||fields.file||fields.filename;
+ let label=fields.title||fields.label||fields.name||'';
+ if(file){
+  const base=file.split(/[\\/]/).pop().split(/[?#]/)[0];
+  try{label=decodeURIComponent(base).split(/[\\/]/).pop()}catch{label=base}
+  label=label||'文件';
+ }
+ label=label.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').trim();
+ if(!label)return kind==='codex-file-citation'?'文件':'';
+ if(mode!=='markdown')return label;
+ // Keep punctuation in filenames literal, including Markdown brackets and backticks.
+ const ticks='\x60'.repeat(1+(label.match(/\x60+/g)||[]).reduce((n,t)=>Math.max(n,t.length),0));
+ return ticks+' '+label+' '+ticks;
+}
+function cleanReply(text,mode='plain'){
+ if(!text.includes(':'))return text;
+ const tokens=/\x60+|^ {0,3}~{3,}|:{1,2}(codex-[\w-]+|browser-complete|code-comment|git-[\w-]+|automation-update|inbox-item|archive|open-pull-request|artifact[\w-]*)\s*\{/gm;
+ let cursor=0,out='',m;
+ while((m=tokens.exec(text))){
+  if(!m[1]){
+   const fence=m[0].trim(),end=text.indexOf(fence,tokens.lastIndex);
+   if(end<0){if(fence.length>=3||mode==='stream')return out+text.slice(cursor);continue}
+   tokens.lastIndex=end+fence.length;continue;
+  }
+  let i=tokens.lastIndex,quote='';
+  for(;i<text.length;i++){
+   const c=text[i];
+   if(c==='\n'&&/^\s*\n/.test(text.slice(i+1)))break;
+   if(quote){
+    if(c==='\\')i++;
+    else if(c===quote)quote='';
+   }else if(c==='"'||c==="'")quote=c;
+   else if(c==='}')break;
+  }
+  out+=text.slice(cursor,m.index);
+  if(text[i]==='}')out+=directiveLabel(m[1],text.slice(tokens.lastIndex,i),mode);
+  cursor=tokens.lastIndex=text[i]==='}'?i+1:i;
+ }
+ let tail=text.slice(cursor);
+ if(mode==='stream'){
+  // Keep the final partial token off screen until its type is known.
+  const suffix=tail.match(/:{1,2}[\w-]*$/)?.[0];
+  if(suffix&&([':codex-','::codex-','::browser-complete','::code-comment','::git-','::artifact','::automation-update','::inbox-item','::archive','::open-pull-request'].some(x=>x.startsWith(suffix)||suffix.startsWith(x))))tail=tail.slice(0,-suffix.length);
+ }
+ return out+tail;
 }
 function composeQuote(body,quote){
  if(!quote)return body;
@@ -80,7 +130,9 @@ function browserProgress(text){
 function visiblePartial(part){
  const text=part?.text?.trimStart();
  if(text&&('::browser-complete{'.startsWith(text)||text.startsWith('::browser-complete{')))return null;
- return part;
+ if(!text)return part;
+ const display=cleanReply(part.text,'stream');
+ return display?{...part,text:display}:null;
 }
 
 function readableRow(row){

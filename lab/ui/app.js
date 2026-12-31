@@ -340,7 +340,7 @@ function message(item){
   return group;
  }
  const images=item.images||[];
- if(item.role==="assistant")item={...item,text:cleanReply(item.text)};
+
  if(item.role==='user'&&item.text.includes('\n\n[平板附件 · 电脑路径]\n')){
   const [body,paths]=item.text.split('\n\n[平板附件 · 电脑路径]\n');
   item={...item,text:body+'\n\n'+paths.split('\n').filter(p=>!images.some(im=>p.includes(im.name))).map(p=>'📎 '+p.split('\\').pop().replace(/^pad-/,'').replace(/\[附件\]/g,'')).join('\n')};
@@ -356,7 +356,7 @@ function message(item){
   return b
  }
  const parts=parsed.body.split('```');
- if(item.role==='assistant'){try{markdown(b,item.text,item.linked)}catch{b.textContent=item.text}}
+ if(item.role==='assistant'){try{markdown(b,item.text,item.linked)}catch{b.textContent=cleanReply(item.text)}}
  else parts.forEach((part,n)=>{
   if(n%2){
    const tag=part.match(/^([\w.+#-]*)\r?\n/),code=part.slice(tag?.[0].length||0);
@@ -370,7 +370,7 @@ function message(item){
  if(item.role==='assistant'){
   for(const child of Array.from(b.childNodes))if(child.nodeType===3&&child.textContent.trim())child.replaceWith(el('span','',child.textContent));
   b.prepend(authorMark());
-  bindReply(b,item.text);
+  bindReply(b,cleanReply(item.text));
  }
  return b;
 }
