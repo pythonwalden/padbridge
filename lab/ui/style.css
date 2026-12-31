@@ -314,3 +314,4 @@ aside{background:var(--rail)}
 .stopTurn.offline{opacity:.45}
 
 #compose[hidden]{display:none}
+.msg.assistant.continuation>.author{display:none}

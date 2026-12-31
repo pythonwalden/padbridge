@@ -302,6 +302,16 @@ function authorMark(){
  logo.classList.add('author');logo.setAttribute('aria-label','Codex');
  return logo;
 }
+function groupAuthors(rows){
+ let seen=false;
+ for(const row of rows){
+  if(row.classList.contains('user'))seen=false;
+  if(row.classList.contains('assistant')){
+   row.classList.toggle('continuation',seen);
+   seen=true;
+  }
+ }
+}
 function message(item){
  if(item.role==='activity'){
   const line=el('div','msg activityLine');
@@ -370,7 +380,7 @@ function earlier(){
   try{
    const p=await rpc('older',{tab:t,cursor});
    if(ver!==modalVersion||tid!==t)return;
-   m.replaceChildren(...p.messages.map(readableRow).map(message));m.scrollTop=m.scrollHeight;
+   m.replaceChildren(...p.messages.map(readableRow).map(message));groupAuthors(m.children);m.scrollTop=m.scrollHeight;
    if(p.older)action('更早',()=>{stack.push(p.older);page()});
    action(stack.length>1?'较新':'回到当前',()=>{stack.pop();if(stack.length)page();else close()},true)
   }catch(e){if(ver===modalVersion)error(e)}
@@ -402,7 +412,7 @@ function show(r,receipt){
    rows.push(node);
   });
   if(part&&live?.isConnected)rows.push(live);
-  const retained=new Set(rows);
+  groupAuthors(rows);const retained=new Set(rows);
   const anchor=!bottom&&nodes.find(n=>retained.has(n)&&n.getBoundingClientRect().bottom>chat.getBoundingClientRect().top);
   const y=anchor&&anchor.getBoundingClientRect().top;
   for(const child of Array.from(feed.children))if(!retained.has(child))child.remove();
@@ -414,7 +424,7 @@ function show(r,receipt){
   let node=feed.querySelector('.streaming');
   if(!node){
    node=el('div','msg assistant streaming');
-   node.append(authorMark(),el('span','streamBody'));feed.append(node);
+   node.append(authorMark(),el('span','streamBody'));feed.append(node);groupAuthors(feed.children);
   }
   const body=node.querySelector('.streamBody');
   if(!part.text.startsWith(body.textContent))body.replaceChildren();
