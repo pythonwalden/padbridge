@@ -77,7 +77,7 @@ flowchart LR
 
 ## 规模与并发测试
 
-在 Windows 和 Node.js 22.19.0 下，开源副本连续运行三轮，每轮 119 项通过。可用 `node --test lab/scale.test.mjs` 单独复测以下边界，无需登录 Codex。
+在 Windows 和 Node.js 22.19.0 下，开源副本通过 126 项测试。可用 `node --test lab/scale.test.mjs` 单独复测以下边界，无需登录 Codex。
 
 | 合成场景 | 校验内容 |
 | --- | --- |

@@ -370,7 +370,7 @@ function earlier(){
   try{
    const p=await rpc('older',{tab:t,cursor});
    if(ver!==modalVersion||tid!==t)return;
-   m.replaceChildren(...p.messages.map(message));m.scrollTop=m.scrollHeight;
+   m.replaceChildren(...p.messages.map(readableRow).map(message));m.scrollTop=m.scrollHeight;
    if(p.older)action('更早',()=>{stack.push(p.older);page()});
    action(stack.length>1?'较新':'回到当前',()=>{stack.pop();if(stack.length)page();else close()},true)
   }catch(e){if(ver===modalVersion)error(e)}
@@ -378,6 +378,7 @@ function earlier(){
  page()
 }
 function show(r,receipt){
+ normalizeDesktop(r,tid);
  if(r.path.toLowerCase()!==path.toLowerCase()){if(!current&&$('launch'))return select(pid);stale=true;ready();return say('电脑工作目录已变化，请重新选择')}
  const previousPartial=current?.partial,changed=current?.revision!==r.revision;
  const feed=$('feed'),chat=$('chat'),bottom=!current||chat.scrollHeight-chat.scrollTop-chat.clientHeight<95;

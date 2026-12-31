@@ -13,6 +13,10 @@ export function summarize(items,live=false){
   counts.clear();row=null;
  }
  for(const i of items){
+  if(i.type==='agentMessage'&&i.text){
+   const title=browserProgress(i.text);
+   if(title){flush();out.push({type:'activitySummary',text:title});continue}
+  }
   if(i.type==='userMessage'||(i.type==='agentMessage'&&i.text)){flush();out.push(i);continue}
   if(i.type==='fileChange'){out.push(i);continue}
   if(i.id&&seen.has(i.id))continue;
@@ -28,4 +32,17 @@ export function summarize(items,live=false){
    add(running?'正在调用 # 次工具':'已调用 # 次工具');
  }
  flush();return out;
+}
+
+// Browser completion is a standalone progress event. Preserve user text and code samples.
+export function browserProgress(text){
+ const match=/^::browser-complete\{\s*title\s*=\s*("(?:[^"\\\n]|\\.)*")\s*\}$/.exec(text.trim());
+ if(!match)return null;
+ try{return JSON.parse(match[1]).replace(/\s+/g,' ').trim()||'已完成浏览器操作'}
+ catch{return '已完成浏览器操作'}
+}
+export function visiblePartial(part){
+ const text=part?.text?.trimStart();
+ if(text&&('::browser-complete{'.startsWith(text)||text.startsWith('::browser-complete{')))return null;
+ return part;
 }

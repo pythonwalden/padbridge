@@ -1,6 +1,6 @@
 import {writerBusy,releaseWriter,checkWriter} from './writer.mjs';
 import {screenPreview} from './screen-preview.mjs';
-import {summarize} from './activity-summary.mjs';
+import {summarize,visiblePartial} from './activity-summary.mjs';
 import {queueRow,ownedRows,cancelRow} from './followups.mjs';
 import {target,insert,interruptTarget,interrupt} from './steering.mjs';
 import {changeViews} from './changes.mjs';
@@ -9,7 +9,7 @@ import {gallery,tabletInput} from './gallery.mjs';
 import {sidebar} from './sidebar.mjs';
 import {controller,sessionFlags,turnConfig,targetContext,confirmTool} from './control.mjs';
 import {reader} from './idle.mjs';
-import {activeTurn,wasAborted} from './activity.mjs';
+import {activeTurn,wasAborted,desktopPhase,phaseLabels} from './activity.mjs';
 import {upload,parts} from './uploads.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {startRelay} from './network.mjs';
@@ -137,11 +137,12 @@ function render(s,t){
  s.logPath=t.path;s.mark=t.mark;if(Object.hasOwn(t,'older')||!s.busy)s.older=t.older||null;
  const last=t.turns.at(-1);
  s.model=t.model||s.model;
- s.active=activeTurn(t,last)&&last?.id!==s.cancelled;
+ const phase=desktopPhase(s,t,last);
+ s.active=phase==='running'&&last?.id!==s.cancelled;
  s.liveTurnId=s.active?last.id:null;
- if(!s.busy&&!s.active&&!s.waitTurn){
-  if(['interrupted','failed'].includes(last?.status))s.status='上次任务已中断 · 发送消息即可继续';
-  else if(s.status?.startsWith('上次任务已中断'))s.status='';
+ if(!s.busy&&!s.waitTurn){
+  if(phaseLabels[phase])s.status=phaseLabels[phase];
+  else if(Object.values(phaseLabels).includes(s.status)||s.status==='已中断 · 可以继续发送')s.status='';
  }
  const item=liveQuestion(last,s.active);
  s.desktopQuestion=!s.owned&&item&&item.id!==s.answered?item.questions.map(q=>q.title).join('\n'):null;
@@ -350,7 +351,7 @@ function launch(s,action,value,args){
  let submitted=false;
  run(s,action,value,()=>{submitted=true;resolve()},args).catch(e=>{
   reject(e);console.log(e.message);
-  s.status=e.lockedTurn?'':(submitted?'执行中断 · ':'未发送 · ')+e.message.slice(0,100);
+  s.status=e.lockedTurn?'':(submitted?'进度读取异常 · ':'未发送 · ')+e.message.slice(0,100);
  }).finally(()=>{
   pad.release(s.pad);s.pad=null;
   if(s.worker){void releaseWriter(s.worker,s.owned?s.threadId:null);s.worker=null;s.owned=false;console.log('released',s.threadId)}
@@ -384,8 +385,8 @@ setInterval(async()=>{
    if(before===s.revision&&!s.busy&&!s.pending){
     render(s,t);
     const last=t.turns.at(-1);
-    if(s.waitTurn&&s.waitTurn!==last?.id){s.waitTurn=null;s.status='已切换任务'}else if(s.waitTurn&&(['failed','cancelled'].includes(last?.status)||last?.status==='interrupted'&&Date.now()-s.waitStarted>180000)){
-     s.waitTurn=null;s.status='桌面任务已中断';
+    if(s.waitTurn&&s.waitTurn!==last?.id){s.waitTurn=null;s.status='已切换任务'}else if(s.waitTurn&&(['failed','cancelled'].includes(last?.status)||last?.status==='interrupted'&&!s.active&&(wasAborted(t,last)||Date.now()-s.waitStarted>180000))){
+     s.waitTurn=null;s.status=phaseLabels[desktopPhase(s,t,last)]||'';
     }else if(s.waitTurn&&s.waitTurn===last?.id&&last.status==='completed'){
      s.status='桌面原任务 · 已完成';s.waitTurn=null;
     }
@@ -521,7 +522,7 @@ createServer(async(req,res)=>{
   const quiet=Date.now()-(s.progress||0);
   if((s.busy||s.active||s.waitTurn)&&quiet>8000)checkRoute();
   const warning=s.retrying?'Codex 正在重试连接':quiet>8000&&unreachable?'电脑访问服务异常 · 等待同步':'';
-  const state={projectStamp:sidebarStamp(),interruptId:interruptTarget(s),steerId:target(s),desktopTurn:!!target(s)&&!s.owned,queued:s.followups?.size||0,queueItems:Array.from(s.followups||[],([id,text])=>({id,text})),groupPending:!!s.groupAt&&Date.now()-s.groupAt>25000,warning,partial:s.partial,model:s.model,badges:badges.list(states),title:s.title,status:s.status,revision:s.revision,unchanged,messages:unchanged?undefined:s.messages,older:s.older,path:s.path,busy:s.busy||!!s.waitTurn||!!s.active,question:s.question,desktopQuestion:s.question?null:s.desktopQuestion,ready:!s.active&&!s.busy&&!s.pending&&!s.waitTurn&&!s.desktopQuestion,waiting:waiting(),quota};
+  const state={projectStamp:sidebarStamp(),interruptId:interruptTarget(s),steerId:target(s),desktopTurn:!!target(s)&&!s.owned,queued:s.followups?.size||0,queueItems:Array.from(s.followups||[],([id,text])=>({id,text})),groupPending:!!s.groupAt&&Date.now()-s.groupAt>25000,warning,partial:visiblePartial(s.partial),model:s.model,badges:badges.list(states),title:s.title,status:s.status,revision:s.revision,unchanged,messages:unchanged?undefined:s.messages,older:s.older,path:s.path,busy:s.busy||!!s.waitTurn||!!s.active,question:s.question,desktopQuestion:s.question?null:s.desktopQuestion,ready:!s.active&&!s.busy&&!s.pending&&!s.waitTurn&&!s.desktopQuestion,waiting:waiting(),quota};
   if(action==='state'&&args.compact===true){
    const stamp=revision({...state,unchanged:undefined,messages:undefined});
    if(unchanged&&args.stamp===stamp)return out({same:true});

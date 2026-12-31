@@ -68,3 +68,31 @@ function reuseRows(oldRows,rows){
  oldRows.forEach((m,i)=>{if(i<prefix)return;const k=key(m);if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(i)});
  return rows.map((m,i)=>i<prefix?i:buckets.get(key(m))?.shift()??-1);
 }
+// The tablet and desktop may update on different days.
+
+// Browser completion is a standalone progress event. Preserve user text and code samples.
+function browserProgress(text){
+ const match=/^::browser-complete\{\s*title\s*=\s*("(?:[^"\\\n]|\\.)*")\s*\}$/.exec(text.trim());
+ if(!match)return null;
+ try{return JSON.parse(match[1]).replace(/\s+/g,' ').trim()||'已完成浏览器操作'}
+ catch{return '已完成浏览器操作'}
+}
+function visiblePartial(part){
+ const text=part?.text?.trimStart();
+ if(text&&('::browser-complete{'.startsWith(text)||text.startsWith('::browser-complete{')))return null;
+ return part;
+}
+
+function readableRow(row){
+ if(row.role!=='assistant'||!row.text?.startsWith('::browser-complete'))return row;
+ const text=browserProgress(row.text);
+ return text?{role:'activity',text}:row;
+}
+function normalizeDesktop(r,id){
+ if(!r.unchanged&&r.messages)r.messages=r.messages.map(readableRow);
+ r.partial=visiblePartial(r.partial);
+ if(r.status==='上次任务已中断 · 发送消息即可继续'||r.status==='桌面任务已中断'){
+  if(r.badges?.live?.includes(id)){r.busy=true;r.status=''}
+  else r.status='暂时无法确认电脑任务状态';
+ }
+}

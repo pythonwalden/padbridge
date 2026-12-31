@@ -49,3 +49,29 @@ export function wasAborted(t,last){
   return m?.[1]==='turn_aborted'&&m[0].includes('"turn_id":"'+last.id+'"');
  }catch{return false}finally{if(fd!==undefined)closeSync(fd)}
 }
+
+// A second app-server may report interrupted for a running desktop turn.
+// Only the matching abort marker confirms a stop. Never infer one from silence.
+export function desktopPhase(s,t,last,now=Date.now()){
+ const id=last?.id;
+ if(!id)return 'idle';
+ const previous=s.observation;
+ const count=last.items?.length||0;
+ const same=previous?.id===id;
+ const advanced=same&&count>previous.count;
+ const active=activeTurn(t,last);
+ const interrupted=last.status==='interrupted';
+ const aborted=interrupted&&!active&&wasAborted(t,last);
+ const confirmed=active||(interrupted&&!aborted&&advanced);
+ const at=confirmed?now:same?previous.at:null;
+ s.observation={id,count,at:!aborted&&(active||interrupted)?at:null};
+ if(aborted||last.status==='cancelled')return 'stopped';
+ if(!active&&!interrupted)return last.status==='failed'?'failed':'idle';
+ if(confirmed||at!=null&&now-at<45000)return 'running';
+ return 'unknown';
+}
+export const phaseLabels={
+ stopped:'任务已中断 · 可继续发送',
+ failed:'任务执行失败',
+ unknown:'暂时无法确认电脑任务状态'
+};
