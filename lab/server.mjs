@@ -5,7 +5,7 @@ import {changeViews} from './changes.mjs';
 const changes=changeViews();
 import {gallery,tabletInput} from './gallery.mjs';
 import {sidebar} from './sidebar.mjs';
-import {controller,sessionFlags,targetContext,confirmTool} from './control.mjs';
+import {controller,sessionFlags,turnConfig,targetContext,confirmTool} from './control.mjs';
 import {reader} from './idle.mjs';
 import {activeTurn} from './activity.mjs';
 import {upload,parts} from './uploads.mjs';
@@ -128,7 +128,7 @@ async function recent(id){
 }
 const revision=data=>createHash('sha256').update(JSON.stringify(data)).digest('hex');
 function render(s,t){
- s.logPath=t.path;s.mark=t.mark;s.older=t.older||null;
+ s.logPath=t.path;s.mark=t.mark;if(Object.hasOwn(t,'older')||!s.busy)s.older=t.older||null;
  const last=t.turns.at(-1);
  s.model=t.model||s.model;
  s.active=activeTurn(t,last)&&last?.id!==s.cancelled;
@@ -164,7 +164,7 @@ function render(s,t){
  s.revision=nextRevision;
  s.title=t.name||t.preview?.slice(0,90)||s.messages.find(m=>m.role==='user')?.text.slice(0,90)||s.title;s.last=Date.now();
 }
-const config=(s)=>({cwd:s.path,sandbox:s.pad?.mode==='pad'?'read-only':'workspace-write',approvalPolicy:'on-request',...(s.project?{projectId:s.project}:{})});
+const config=(s)=>({cwd:s.path,...turnConfig(s.pad?.mode),...(s.project?{projectId:s.project}:{})});
 let directory;
 const refresh=sharedRead(async()=>{
  directory=await space.catalog();
@@ -178,9 +178,9 @@ const recheck=sharedRead(async id=>{
  if(s.mark&&stamp(s.logPath)===s.mark&&Date.now()-s.last<30000)return;
  s.polling=true;
  try{
-  const t=await recent(id);
+  const before=s.revision,t=await recent(id);
   if(!same(t.cwd,s.path))throw Error('会话位置已变化');
-  if(!s.busy&&!s.pending&&!s.waitTurn)render(s,t);
+  if(before===s.revision&&!s.busy&&!s.pending&&!s.waitTurn)render(s,t);
  }finally{s.polling=false}
 });
 const existing=sharedRead(async id=>{
@@ -224,7 +224,7 @@ async function run(s,action,value,accepted,args){
  if(!s.fresh){
   s.worker=await worker(s);
   try{
-   const resumed=await s.worker.rpc('thread/resume',{threadId,...(s.pad?config(s):{cwd:s.path})});
+   const resumed=await s.worker.rpc('thread/resume',{threadId,...config(s)});
    s.owned=true;
    if(resumed.thread.turns.length!==n||resumed.thread.turns.at(-1).id!==t.turns.at(-1).id)throw Error('会话已变化，请刷新');
    if(resumed.thread.status?.type==='active'||resumed.thread.turns.at(-1).status==='inProgress'||(await queue(threadId)).length)throw Error('会话状态已改变，请刷新');
@@ -244,7 +244,7 @@ async function run(s,action,value,accepted,args){
   const added=await a.rpc('thread/queue/add',{threadId,input,clientUserMessageId:randomUUID()});
   queued=added.queuedSubmission.id;s.status='已入队 · 等待桌面执行';console.log('queue',s.threadId,queued);
  }else{
-  const params={threadId,input,additionalContext:s.pad?targetContext(s.pad.mode):{}};
+  const params={threadId,input,additionalContext:targetContext(s.pad?.mode)};
   if(s.pad?.stopped)throw Error('已停止');
   const result=await s.worker.rpc('turn/start',params);
   turnId=result.turn.id;s.runningId=turnId;
@@ -252,7 +252,7 @@ async function run(s,action,value,accepted,args){
   console.log('local start',turnId);
   if(!s.pending)s.status='本机后台执行中';
  }
- s.messages=[...(s.messages||[]),{role:'user',text:visible(prompt),images:photos.images(input)}];
+ s.messages=[...(s.messages||[]),{role:'user',text:visible(prompt),images:photos.images(input),linked:[]}];
  s.revision=revision(s.messages);
  let grouped=false;
  const monitor=monitorFailures();
@@ -277,9 +277,10 @@ async function run(s,action,value,accepted,args){
   catch(e){s.status=monitor.failed(e,native||s.worker?.alive());continue}
   monitor.ok();
   if(s.status==='读取进度失败 · 正在重试')s.status=native?'桌面执行中':'本机后台执行中';
-  render(s,now);
+
   const turn=now.turns.slice(n).find(x=>turnId?x.id===turnId:user(x)===prompt);
   if(turn){
+   render(s,now);
    if(!n&&s.owned&&s.project&&!grouped&&s.autoGroup&&turn.items.some(x=>x.type==='userMessage')&&(i===0||i%6===0)){
     try{await confirmNewProject(a.rpc,s);grouping.add(s);grouped=true}catch{}
    }
@@ -303,7 +304,7 @@ async function run(s,action,value,accepted,args){
    }else if(native&&!s.pending&&!s.answerQueue)s.status='桌面执行中 · 等待结果';
   }else if(queued&&i===29&&(await queue(threadId)).some(x=>x.id===queued)){
    await a.rpc('thread/queue/delete',{threadId,queuedSubmissionId:queued});
-   s.status='30 秒未启动 · 已撤回本次请求';console.log(s.status);return;
+   render(s,now);s.status='30 秒未启动 · 已撤回本次请求';console.log(s.status);return;
   }
  }
  throw Error('执行状态待核实，不自动重发');
@@ -341,8 +342,8 @@ setInterval(async()=>{
   s.polling=true;
   try{
    if(!s.waitTurn&&s.mark&&Date.now()-s.last<30000&&stamp(s.logPath)===s.mark)continue;
-   const t=await recent(s.threadId);
-   if(!s.busy&&!s.pending){
+   const before=s.revision,t=await recent(s.threadId);
+   if(before===s.revision&&!s.busy&&!s.pending){
     render(s,t);
     const last=t.turns.at(-1);
     if(s.waitTurn&&s.waitTurn!==last?.id){s.waitTurn=null;s.status='已切换任务'}else if(s.waitTurn&&(['failed','cancelled'].includes(last?.status)||last?.status==='interrupted'&&Date.now()-s.waitStarted>180000)){
@@ -445,7 +446,7 @@ createServer(async(req,res)=>{
      s.nextQueueCheck=Date.now()+1200;
     }else{
      s.progress=Date.now();s.dirty=true;
-     s.messages=[...s.messages,{role:'user',text:visible(input[0].text),images:photos.images(input)}];
+     s.messages=[...s.messages,{role:'user',text:visible(input[0].text),images:photos.images(input),linked:[]}];
      s.revision=revision(s.messages);
     }
    }

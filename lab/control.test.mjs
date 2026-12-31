@@ -98,3 +98,14 @@ test('do not relay other servers, turns, schemas or sensitive verification',asyn
  const replies=[];confirmTool(s,form,r=>replies.push(r));job.stopped=true;await delay(180);
  assert.equal(replies[0].action,'cancel');
 });
+
+import {targetContext,turnConfig} from './control.mjs';
+test('切回电脑时重新声明目标及项目权限，不继承平板模式',()=>{
+ for(const mode of ['pad',undefined,'both','pc']){
+  const c=turnConfig(mode),v=targetContext(mode).target.value;
+  assert.equal(c.approvalPolicy,'on-request');
+  assert.equal(c.sandbox,mode==='pad'?'read-only':'workspace-write');
+  assert.match(v,mode==='pad'?/仅操作小米平板/:mode==='both'?/双端协作/:/Windows 电脑/);
+ }
+ assert.throws(()=>turnConfig('other'));
+});

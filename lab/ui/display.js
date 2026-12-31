@@ -23,7 +23,7 @@ function thinking(r,connected,blocked){
 
 function commonMessages(a,b){
  let i=0;
- while(i<a.length&&i<b.length&&a[i].role===b[i].role&&a[i].text===b[i].text&&JSON.stringify(a[i].linked)===JSON.stringify(b[i].linked)&&JSON.stringify(a[i].files)===JSON.stringify(b[i].files)&&JSON.stringify(a[i].images)===JSON.stringify(b[i].images))i++;
+ while(i<a.length&&i<b.length&&a[i].role===b[i].role&&a[i].id===b[i].id&&a[i].text===b[i].text&&JSON.stringify(a[i].linked)===JSON.stringify(b[i].linked)&&JSON.stringify(a[i].files)===JSON.stringify(b[i].files)&&JSON.stringify(a[i].images)===JSON.stringify(b[i].images))i++;
  return i;
 }
 
@@ -59,4 +59,12 @@ function projectNameError(name){
  if(/\.$/.test(name))return '项目名不能以英文句点结尾';
  if(/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(\.|$)/i.test(name))return '这是 Windows 保留名称，请换一个';
  return '';
+}
+
+// Match identical rows once each, even when the history window rolls forward.
+function reuseRows(oldRows,rows){
+ const prefix=commonMessages(oldRows,rows),buckets=new Map();
+ const key=m=>JSON.stringify([m.role,m.id,m.text,m.linked||[],m.files||[],m.images||[]]);
+ oldRows.forEach((m,i)=>{if(i<prefix)return;const k=key(m);if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(i)});
+ return rows.map((m,i)=>i<prefix?i:buckets.get(key(m))?.shift()??-1);
 }
