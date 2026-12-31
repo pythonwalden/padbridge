@@ -104,6 +104,7 @@ function ready(){
  stopTurn.hidden=service||!current?.interruptId;
  $('send').hidden=!stopTurn.hidden&&!$('draft').value.trim()&&!$('chips').childElementCount;
  stopTurn.classList.toggle('offline',stale||!online||writing);
+ if(!writing)$('draft').readOnly=!!restartChoice(current?.question);
  const warning=!online?'电脑连接中断 · 正在重连':stale||waitingState?'等待同步…':current?.busy&&current.warning||'';
  document.documentElement.classList.toggle('uncertain',!!warning);
  $('link').classList.toggle('warn',!!warning);
@@ -116,7 +117,7 @@ function ready(){
  const active=thinking(current,online,!!warning||writing);
  if($('thinking').hidden===active){$('thinking').hidden=!active;$('status').hidden=active;}
  $('attach').disabled=writing||!path||!!current?.question;
- for(const b of $('question').querySelectorAll('button'))b.disabled=stale||writing||!online;$('send').disabled=stale||!online||writing||!path||(!tid&&!$('sync').hidden)||(!$('draft').value.trim()&&!$('chips').childElementCount)||!!(tid&&!(current?.ready||current?.question||current?.steerId));$('status').textContent=writing?uploading||'发送中…':warning||(service?'自动归组服务 · 只读':current?.status)||''}
+ for(const b of $('question').querySelectorAll('button'))b.disabled=stale||writing||!online;$('send').disabled=restartChoice(current?.question)||stale||!online||writing||!path||(!tid&&!$('sync').hidden)||(!$('draft').value.trim()&&!$('chips').childElementCount)||!!(tid&&!(current?.ready||current?.question||current?.steerId));$('status').textContent=writing?uploading||'发送中…':warning||(service?'自动归组服务 · 只读':current?.status)||''}
 function resize(){const d=$('draft');d.style.height='auto';d.style.height=Math.min(d.scrollHeight+3,123)+'px';ready()}
 function save(){
  const store=current?.question?sessionStorage:localStorage;
@@ -387,6 +388,28 @@ function earlier(){
  }
  page()
 }
+function restartChoice(q){
+ return q?.question?.startsWith('【应用重启确认】')&&q.options?.length===2&&q.options[0]==='现在重启'&&q.options[1]==='暂不重启';
+}
+function drawQuestion(node,q){
+ const restart=restartChoice(q);
+ node.append(el('small','',restart?'应用重启确认 · 请选择':'请在平板上选择'),el('b','',restart?q.question.slice('【应用重启确认】'.length):q.question));
+ const thread=tid;
+ q.options.forEach((opt,i)=>node.append(btn(opt,()=>{
+  if(!online||stale||writing||thread!==tid||current?.question?.id!==q.id)return;
+  if(!restart)return submit(opt);
+  const view=modal('确认你的选择');
+  view.append(el('p','',q.question.slice('【应用重启确认】'.length)),el('b','restartDecision',opt));
+  const v=modalVersion;
+  action('返回修改',close);
+  action('确认提交',()=>{
+   if(v!==modalVersion||!$('modal').open)return;
+   close();
+   if(thread!==tid||current?.question?.id!==q.id||!online||stale||writing||document.hidden)return say('问题或连接已变化，请重新核对');
+   submit(opt,undefined,q.id);
+  },true);
+ },'', 'choiceRow')));
+}
 function show(r,receipt){
  normalizeDesktop(r,tid);
  if(r.path.toLowerCase()!==path.toLowerCase()){if(!current&&$('launch'))return select(pid);stale=true;ready();return say('电脑工作目录已变化，请重新选择')}
@@ -438,10 +461,10 @@ function show(r,receipt){
    $('draft').value=(r.question?sessionStorage.getItem('answer:'+tid+':'+r.question.id):localStorage.getItem('draft:'+tid))||'';
    resize();
   }
-  const q=$('question');q.replaceChildren();q.hidden=!r.question&&!r.desktopQuestion;if(r.desktopQuestion)q.append(el('small','','电脑正在提问 · 暂未连接平板回答'),el('b','',r.desktopQuestion),btn('在电脑打开此问题',openSelected,'monitor'));
-  if(r.question){q.append(el('small','','问题'),el('b','',r.question.question));r.question.options.forEach((opt,i)=>q.append(btn((i+1)+'　'+opt,()=>submit(opt))))}
+  const q=$('question');q.replaceChildren();q.hidden=!r.question&&!r.desktopQuestion;if(r.desktopQuestion)q.append(el('small','','等待电脑连接 · 未接通时请在电脑回答'),el('b','',r.desktopQuestion),btn('在电脑打开此问题',openSelected,'monitor'));
+  if(r.question)drawQuestion(q,r.question);
  }
- $('draft').placeholder=r.question?'也可以自行撰写回复':r.desktopTurn?'补充要求，发送后排队':r.steerId?'补充要求，发送后加入当前任务':'和 Codex 一起工作';
+ $('draft').placeholder=restartChoice(r.question)?'请点选上方选项，再确认提交':r.question?'也可以自行撰写回复':r.desktopTurn?'补充要求，发送后排队':r.steerId?'补充要求，发送后加入当前任务':'和 Codex 一起工作';
  $('current').textContent=r.title||thread()?.name||'新聊天';
  updateBadges(r,true)
  if(followId===tid&&tid&&!r.busy&&!document.hidden&&r.status==='已完成'&&thread()){
@@ -489,7 +512,9 @@ function waitForWriter(turn,payload,since=Date.now()){
 const hold=el('div','holdDraft');hold.hidden=true;hold.id='holdDraft';
 hold.append(el('span','','等待电脑释放会话 · 将在原对话发送'),btn('取消等待',()=>{clearHold();say('草稿已保留')}));
 $('compose').before(hold);
-async function submit(choice,retry){
+async function submit(choice,retry,confirmed){
+ const restart=restartChoice(current?.question);
+ if(restart&&(confirmed!==current.question.id||!current.question.options.includes(choice)))return say('请点选上方选项，再确认提交');
  if(tid&&tid===db.service)return;
  const files=attachments(),text=choice||$('draft').value.trim()||(files.length?'请查看附件':'');if(stale||!text||!online||writing||!path||(!tid&&!$('sync').hidden)||tid&&!(current?.ready||current?.question||current?.steerId))return;
  clearHold();const old=draftKey(),isNew=!tid,nonce=crypto.randomUUID(),selected=mode,steer=current?.steerId,deviceTask=selected!=='pc'&&!current?.question&&!steer;
@@ -507,7 +532,7 @@ const draft=$('draft'),original=draft.value,feed=$('feed'),empty=feed.querySelec
  $('chips').hidden=true;$('quoted').hidden=true;empty?.remove();feed.append(bubble);resize();chat.scrollTop=chat.scrollHeight;
  let accepted=false;
  try{
-  const answer=!!current?.question,body=composeQuote(text,answer?'':localStorage.getItem('quote:'+old));
+  const answer=!!current?.question,body=restart?'【平板二次确认】'+choice:composeQuote(text,answer?'':localStorage.getItem('quote:'+old));
   if(body.length>6000)throw Error('引用和正文合计超过 6000 字，请缩短引用');
   const payload=retry?.payload||await sendFiles(files);
   if(deviceTask){await rpc('control',{op:'begin',id:nonce,mode:selected});began=true;Pad.begin(nonce)}
@@ -525,7 +550,7 @@ const draft=$('draft'),original=draft.value,feed=$('feed'),empty=feed.querySelec
  }catch(e){
   if(!accepted){bubble.remove();if(empty)feed.append(empty);draft.value=original;chips();showQuote();if(began)Pad.abort(nonce)}
   if(e.lockedTurn&&!accepted&&deviceTask&&!isNew&&!steer)waitForWriter(e.lockedTurn,files.map(({id,name,size})=>({id,name,size})),retry?.since);else say(e.message)
- }finally{uploading='';writing=false;draft.readOnly=false;resize();if(!isNew||!accepted)poll(true)}
+ }finally{uploading='';writing=false;draft.readOnly=restartChoice(current?.question)||false;resize();if(!isNew||!accepted)poll(true)}
 }
 async function catalog(){
  if(loading)return loading;

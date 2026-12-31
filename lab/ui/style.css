@@ -315,3 +315,4 @@ aside{background:var(--rail)}
 
 #compose[hidden]{display:none}
 .msg.assistant.continuation>.author{display:none}
+#question:has(.choiceRow){max-height:36vh;padding:14px 16px}#question .choiceRow{min-height:42px;text-align:left;white-space:normal;line-height:1.5;padding:9px 13px;background:var(--hover);margin-top:6px;border-radius:12px;color:var(--fg)}#question .choiceRow:active{background:var(--line)}.restartDecision{display:block;background:var(--hover);padding:14px;border-radius:12px;color:var(--hi)}
