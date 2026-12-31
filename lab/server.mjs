@@ -1,3 +1,4 @@
+import {summarize} from './activity-summary.mjs';
 import {queueRow,ownedRows,cancelRow} from './followups.mjs';
 import {target,insert} from './steering.mjs';
 import {changeViews} from './changes.mjs';
@@ -96,7 +97,7 @@ const worker=s=>connect((m,reply)=>request(s,m,reply),m=>{
   if(m.method==='item/completed'&&s.partial&&m.params.item?.id===s.partial.id)s.partial.complete=true;
  }
  if(m.method==='turn/completed'&&m.params.turn.id===s.runningId)s.runningId=null;
- if(m.method==='item/completed'||m.method==='turn/completed'||m.method==='serverRequest/resolved')s.dirty=true;
+ if(m.method==='item/started'||m.method==='item/completed'||m.method==='turn/completed'||m.method==='serverRequest/resolved')s.dirty=true;
  if(m.method==='serverRequest/resolved'&&s.pending?.rpcId===m.params.requestId){s.pending=null;s.question=null}
  if(m.method==='turn/completed'&&m.params.threadId===s.threadId)console.log('completed event',m.params.turn.id);
 },'codex',process.env,s.pad?sessionFlags(s.pad.token):[]);
@@ -138,7 +139,8 @@ function render(s,t){
  const item=liveQuestion(last,s.active);
  s.desktopQuestion=!s.owned&&item&&item.id!==s.answered?item.questions.map(q=>q.title).join('\n'):null;
  const referenced=new Map();
- s.messages=t.turns.slice(-historySize).flatMap(turn=>turn.items.flatMap(i=>{
+ s.messages=t.turns.slice(-historySize).flatMap(turn=>summarize(turn.items,turn===last&&s.active).flatMap(i=>{
+  if(i.type==='activitySummary')return [{role:'activity',text:i.text}];
   if(i.type==='agentMessage'&&i.text){
    const linked=photos.linked(t.cwd||s.path,i.text);
    for(const im of linked)referenced.set(im.href,im);

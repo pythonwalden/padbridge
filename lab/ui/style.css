@@ -287,3 +287,7 @@ aside{background:var(--rail)}
 .md .pictureLink{display:inline-flex;align-items:baseline;gap:.32em;vertical-align:baseline;padding:3px 1px;min-height:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;background:none;color:var(--accent);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
 .pictureLink svg{flex:none;width:.94em;height:.94em;transform:translateY(.1em);stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round;fill:none}
 .md .pictureLink:active{opacity:.65}
+
+.msg.activityLine{display:flex;align-items:baseline;gap:7px;color:var(--muted);font-size:13px;font-weight:400;line-height:1.65;margin:2px 0 14px;padding:0 0 0 33px;white-space:normal;user-select:none}
+.activityLine svg{width:14px;height:14px;vertical-align:-2px}
+.msg.assistant+.msg.activityLine+.assistant>.author,.msg.assistant+.activityLine+.files+.assistant>.author,.msg.assistant+.files+.activityLine+.assistant>.author{display:none}

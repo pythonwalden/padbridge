@@ -272,7 +272,13 @@ async function folders(create){
  if(db.sources.length)await load(db.sources[0].slot);
  else error(Error('电脑暂无可用的文件夹，请刷新连接'))
 }
+icons.activity='M5 4h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3ZM6 9l3 3-3 3M12 15h5';
 function message(item){
+ if(item.role==='activity'){
+  const line=el('div','msg activityLine');
+  const mark=icon(el('span'),'activity');mark.setAttribute('aria-hidden','true');
+  line.append(mark,el('span','',item.text));return line;
+ }
  if(item.role==='files'&&item.files){
   const group=el('div','msg files');
   for(const f of item.files){
@@ -455,7 +461,7 @@ $('sort').onclick=()=>menu('项目排序',[['最近使用',()=>{localStorage.sor
 $('panel').onclick=()=>side(document.body.classList.contains('hide'));$('veil').onclick=()=>side(false);
 
 $('title').onclick=$('where').onclick=()=>projectMenu(proj());$('more').onclick=()=>menu('对话操作',[
- ...(tid?[['在电脑打开此对话',openSelected,'monitor'],[current?.older?'复制最近对话':'复制对话',()=>copy(current?.messages.map(m=>m.role==="assistant"?cleanReply(m.text):readable(m.text)).join('\n\n')||''),'copy'],['回到最新消息',()=>$('chat').scrollTop=$('chat').scrollHeight,'down']]:[]),
+ ...(tid?[['在电脑打开此对话',openSelected,'monitor'],[current?.older?'复制最近对话':'复制对话',()=>copy(current?.messages.filter(m=>m.role!=='activity').map(m=>m.role==="assistant"?cleanReply(m.text):readable(m.text)).join('\n\n')||''),'copy'],['回到最新消息',()=>$('chat').scrollTop=$('chat').scrollHeight,'down']]:[]),
  ['外观与配色',themeMenu,'palette'],['切换项目',picker,'folder'],['清空输入',()=>{$('draft').value='';save();resize()},'close']
 ]);
 
