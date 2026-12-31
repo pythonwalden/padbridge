@@ -123,7 +123,13 @@ function select(p,t='',cwd='',track=true){
   const h=el('h2','','我们应该在');const b=btn(proj()?.name||'电脑项目',picker);h.append(b,document.createTextNode('中做些什么？'));
   empty.append(mark,h);$('feed').append(empty);
  }
- else { $('feed').append(el('div','muted','正在读取对话…'));poll(true) }
+ else {
+  const loader=el('div','chatLoading'),dots=el('span','loadingDots');
+  loader.setAttribute('role','status');dots.setAttribute('aria-hidden','true');
+  dots.append(el('i'),el('i'),el('i'));
+  loader.append(dots,el('span','','正在读取对话'));
+  $('feed').append(loader);poll(true)
+ }
 }
 function go(n){if(!writing&&nav[pos+n]){pos+=n;select(...nav[pos],false)}}
 const expanded=new Set();
@@ -409,7 +415,7 @@ async function poll(force=false){
  const ver=version,t=tid,order=++latestPoll;polling++;
  const slow=setTimeout(()=>{if(order===latestPoll&&ver===version){waitingState=true;ready()}},5500);
  try{const cached=current;const r=await rpc('state',{tab:t,revision:cached?.revision});if(order===latestPoll&&ver===version&&t===tid&&!writing){waitingState=false;if(r.unchanged)r.messages=cached.messages;show(r,!cached?$('feed').querySelector('.user'):null)}}
- catch(e){if(order===latestPoll&&ver===version){if(!current&&$('launch')&&/会话已变化|会话位置已变化/.test(e.message)){select(pid);return}stale=true;ready();$('status').textContent=e.message}}
+ catch(e){if(order===latestPoll&&ver===version){if(!current&&$('launch')&&/会话已变化|会话位置已变化/.test(e.message)){select(pid);return}$('feed').querySelector('.chatLoading')?.remove();stale=true;ready();$('status').textContent=e.message}}
  finally{clearTimeout(slow);polling=Math.max(0,polling-1)}
 }
 async function submit(choice){
