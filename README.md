@@ -78,7 +78,7 @@ pwsh -NoProfile -File ./start.ps1
 
 开源快照在 Windows 上通过 **134 项自动化测试**，完成 APK 构建、签名校验和本机桥接鉴权检查。原型在小米平板 6 上验证了同一会话从平板切回电脑、同轮插话、图片引用、链接预览等交互。开源副本采用独立包名、端口及密钥，尚未在新设备完成全流程复测。测试数量不代表所有桌面版本和网络环境。
 
-USB 反向转发是默认连接。公网中转、无线设备控制、辅助归组均需单独配置。后台通知受系统省电影响。模型调用使用电脑账户额度，启用辅助归组也可能产生额外请求。没有内置云服务、账号或共享额度。
+未配置无线时默认使用 USB。完成配对和密钥配置后，自动模式依次尝试 USB、无线 ADB 局域网、经典蓝牙 RFCOMM 和加密中转。可选「仅直连」。[直连配置和实测](docs/setup.md#附近直连)。公网中转、无线设备控制、辅助归组均需单独配置。后台通知受系统省电影响。模型调用使用电脑账户额度，启用辅助归组也可能产生额外请求。没有内置云服务、账号或共享额度。
 
 用 `npm test` 运行全套测试。[规模与并发回归](lab/scale.test.mjs)使用合成数据，覆盖万轮翻页、跨项目归组、断线重读、重复提交和过期停止请求。[实测条件与结果](docs/engineering.md#规模与并发测试)
 
@@ -88,7 +88,7 @@ USB 反向转发是默认连接。公网中转、无线设备控制、辅助归�
 | --- | --- |
 | [lab/server.mjs](lab/server.mjs) | 会话状态、项目检查、消息路由与任务生命周期 |
 | [lab/Lab.java](lab/Lab.java) · [lab/ui](lab/ui) | Android 外壳、文件选择、通知、WebView 与主题 |
-| [lab/network.mjs](lab/network.mjs) · [lab/Transport.java](lab/Transport.java) | USB 优先与可选加密中转 |
+| [lab/network.mjs](lab/network.mjs) · [lab/Transport.java](lab/Transport.java) | USB、局域网、蓝牙与可选加密中转 |
 | [lab/control.mjs](lab/control.mjs) · [lab/ControlBar.java](lab/ControlBar.java) | 受限设备操作、暂停、停止与确认 |
 | [research](research) | 目录浏览模块和早期状态同步实验，实验代码并非全部在运行时使用 |
 

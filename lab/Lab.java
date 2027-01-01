@@ -147,13 +147,19 @@ public class Lab extends Activity {
   @JavascriptInterface public void copy(String text){
    runOnUiThread(()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Codex",text)));
   }
+  @JavascriptInterface public String routeMode(){return transport.preference();}
+  @JavascriptInterface public void chooseRoute(String mode){
+   transport.prefer(mode);
+   if(!"lan".equals(mode)&&!Key.PC.isEmpty()&&android.os.Build.VERSION.SDK_INT>=31&&checkSelfPermission("android.permission.BLUETOOTH_CONNECT")!=0)
+    runOnUiThread(()->requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"},304));
+  }
   @JavascriptInterface public void request(int id,String body){
    if(closed)return;
    pool.execute(()->{
     String result=null;
     try{result=transport.call(body);}catch(Exception ignored){}
     final String data=result;
-    runOnUiThread(()->{if(!closed)view.evaluateJavascript("window.viaCloud="+transport.isRemote()+";reply("+id+","+(data==null?"null":JSONObject.quote(data))+")",null);});
+    runOnUiThread(()->{if(!closed)view.evaluateJavascript("window.linkRoute="+JSONObject.quote(transport.route())+";window.viaCloud="+transport.isRemote()+";reply("+id+","+(data==null?"null":JSONObject.quote(data))+")",null);});
    });
   }
  }

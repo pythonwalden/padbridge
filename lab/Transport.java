@@ -16,8 +16,9 @@ final class Transport {
  private final byte[] secret;
  private final SecureRandom random=new SecureRandom();
  private volatile long nextUsb=0;
- private volatile boolean remote=false;
+
  Transport(Context ctx){
+  app=ctx.getApplicationContext();prefs=app.getSharedPreferences("near",0);
   byte[] stored=null;
   try{
    File local=new File(ctx.getFilesDir(),"link.bin");
@@ -33,26 +34,91 @@ final class Transport {
   }catch(IOException ignored){}
   secret=stored;
  }
- private static String post(HttpURLConnection c,byte[] body)throws IOException{
+ private static String post(HttpURLConnection c,byte[] body,Attempt... track)throws IOException{
   c.setReadTimeout(34000);c.setInstanceFollowRedirects(false);c.setRequestMethod("POST");
   c.setUseCaches(false);c.setDoOutput(true);c.setFixedLengthStreamingMode(body.length);
   c.setRequestProperty("Content-Type","application/octet-stream");
-  try(OutputStream out=c.getOutputStream()){out.write(body);}
+  try(OutputStream out=c.getOutputStream()){if(track.length>0)track[0].sent=true;out.write(body);}
   try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getInputStream(),UTF))){return r.readLine();}
  }
+ private final android.content.SharedPreferences prefs;
+ private final Context app;
+ private volatile String route="";
+ private volatile long nextLan,nextBluetooth;
+ private android.bluetooth.BluetoothSocket socket;
+ private long lastPacket;
+ private static final java.util.concurrent.ScheduledThreadPoolExecutor timers=new java.util.concurrent.ScheduledThreadPoolExecutor(2);
+ static {timers.setRemoveOnCancelPolicy(true);}
+ private static long now(){return android.os.SystemClock.elapsedRealtime();}
+ String route(){return route;}
+ String preference(){return prefs.getString("route","auto");}
+ void prefer(String mode){
+  if(!java.util.Arrays.asList("auto","direct","bt","lan").contains(mode))return;
+  prefs.edit().putString("route",mode).apply();
+  nextUsb=nextLan=nextBluetooth=0;
+ }
+ private static void close(android.bluetooth.BluetoothSocket s){try{if(s!=null)s.close();}catch(IOException ignored){}}
+ synchronized void disconnect(){close(socket);socket=null;}
+ private static final class Attempt{boolean sent;}
+ private synchronized String bluetooth(byte[] wire,Attempt attempt)throws Exception{
+  if(now()<nextBluetooth && !preference().equals("bt"))throw new IOException("Bluetooth reconnect pending");
+  if(socket==null||!socket.isConnected()){
+   disconnect();
+   android.bluetooth.BluetoothAdapter adapter=app.getSystemService(android.bluetooth.BluetoothManager.class).getAdapter();
+   if(adapter==null||!adapter.isEnabled())throw new IOException("Bluetooth unavailable");
+   android.bluetooth.BluetoothDevice peer=adapter.getRemoteDevice(Key.PC);
+   if(peer.getBondState()!=android.bluetooth.BluetoothDevice.BOND_BONDED)throw new IOException("Not paired");
+   android.bluetooth.BluetoothSocket fresh=peer.createRfcommSocketToServiceRecord(java.util.UUID.fromString("ea213827-ae26-489b-91a4-df3c720874f9"));
+   java.util.concurrent.Future<?> deadline=timers.schedule(()->close(fresh),6500,java.util.concurrent.TimeUnit.MILLISECONDS);
+   try{fresh.connect();socket=fresh;}catch(Exception e){nextBluetooth=now()+45000;close(fresh);throw e;}finally{deadline.cancel(false);}
+  }
+  final android.bluetooth.BluetoothSocket s=socket;
+  java.util.concurrent.Future<?> deadline=timers.schedule(()->close(s),35,java.util.concurrent.TimeUnit.SECONDS);
+  try{
+   DataOutputStream out=new DataOutputStream(s.getOutputStream());
+   DataInputStream in=new DataInputStream(s.getInputStream());
+   attempt.sent=true;out.writeInt(wire.length);out.write(wire);out.flush();
+   int n=in.readInt();if(n<29||n>12582912)throw new IOException("Bluetooth frame");
+   byte[] raw=new byte[n];in.readFully(raw);
+   lastPacket=now();
+   return new String(raw,UTF);
+  }catch(Exception e){disconnect();throw e;}finally{deadline.cancel(false);}
+ }
+ private java.util.concurrent.Future<?> idle;
+ private synchronized void expire(){
+  if(idle!=null)idle.cancel(false);
+  idle=timers.schedule(()->{if(now()-lastPacket>=60000){synchronized(Transport.this){if(now()-lastPacket>=60000)disconnect();}}},61,java.util.concurrent.TimeUnit.SECONDS);
+ }
  String call(String body)throws Exception{
-  if(android.os.SystemClock.elapsedRealtime()>=nextUsb){
+  String policy=preference();
+  boolean auto=policy.equals("auto")||policy.equals("direct");
+  if(auto&&now()>=nextUsb){
    HttpURLConnection c=(HttpURLConnection)new URL("http://127.0.0.1:19763/api").openConnection(Proxy.NO_PROXY);
    try{
     c.setConnectTimeout(1100);c.setRequestProperty("X-Lab",Key.VALUE);
-    String result=post(c,body.getBytes(UTF));remote=false;return result;
+    String result=post(c,body.getBytes(UTF));route="USB";return result;
    }catch(IOException unavailable){
-    nextUsb=android.os.SystemClock.elapsedRealtime()+12000;
-    // Never retry an uncertain write. A refused connection sent no HTTP request.
+    nextUsb=now()+12000;
     if(!(unavailable instanceof ConnectException)&&!readOnly(body))throw unavailable;
    }finally{c.disconnect();}
   }
   if(secret==null||secret.length!=32||!Key.RELAY.startsWith("https://"))throw new IOException();
+  if(auto||policy.equals("lan")){
+   if(now()>=nextLan||!auto){
+    Attempt a=new Attempt();
+    try{return encrypted(body,"局域网",a);}
+    catch(Exception e){nextLan=now()+8000;if(!auto||a.sent&&!readOnly(body))throw e;}
+   }
+  }
+  if(!Key.PC.isEmpty()&&(now()>=nextBluetooth||!auto)){
+   Attempt a=new Attempt();
+   try{return encrypted(body,"蓝牙",a);}
+   catch(Exception e){nextBluetooth=now()+45000;if(!auto||a.sent&&!readOnly(body))throw e;}
+  }
+  if(!policy.equals("auto"))throw new IOException("Direct connection unavailable");
+  return encrypted(body,"中转",new Attempt());
+ }
+ private String encrypted(String body,String channel,Attempt attempt)throws Exception{
   byte[] iv=new byte[12];random.nextBytes(iv);
   String id=Base64.encodeToString(iv,Base64.NO_WRAP);
   JSONObject req=new JSONObject().put("time",System.currentTimeMillis()).put("body",body).put("compression","gzip");
@@ -60,16 +126,26 @@ final class Transport {
   SecretKeySpec key=new SecretKeySpec(secret,"AES");
   g.init(Cipher.ENCRYPT_MODE,key,new GCMParameterSpec(128,iv));g.updateAAD("pad-request-v1".getBytes(UTF));
   ByteArrayOutputStream out=new ByteArrayOutputStream();out.write(iv);out.write(g.doFinal(req.toString().getBytes(UTF)));
-  HttpURLConnection h=(HttpURLConnection)new URL(Key.RELAY).openConnection();
-  try{
-   h.setConnectTimeout(4200);
-   String response=post(h,Base64.encode(out.toByteArray(),Base64.NO_WRAP));
-   byte[] data=Base64.decode(response,Base64.NO_WRAP);
-   if(data.length<29)throw new IOException();
-   g.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,data,0,12));
-   g.updateAAD(("pad-response-v1:"+id).getBytes(UTF));
-   String result=decodeReply(g.doFinal(data,12,data.length-12));remote=true;return result;
-  }finally{h.disconnect();}
+  byte[] wire=Base64.encode(out.toByteArray(),Base64.NO_WRAP);
+  String response;
+  if(channel.startsWith("蓝牙")){
+   try{response=bluetooth(wire,attempt);}catch(IOException ex){
+    if(channel.endsWith("重连")||!attempt.sent||!readOnly(body))throw ex;
+    disconnect();return encrypted(body,"蓝牙重连",new Attempt());
+   }expire();
+  }else{
+   URL endpoint=new URL(Key.RELAY);
+   boolean local=channel.equals("局域网");
+   HttpURLConnection h=(HttpURLConnection)(local?new URL("http://127.0.0.1:19766"+endpoint.getPath()).openConnection(Proxy.NO_PROXY):endpoint.openConnection());
+   try{h.setConnectTimeout(local?1100:4200);response=post(h,wire,attempt);}
+   finally{h.disconnect();}
+  }
+  if(response==null)throw new EOFException();
+  byte[] data=Base64.decode(response,Base64.NO_WRAP);
+  if(data.length<29)throw new IOException();
+  g.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,data,0,12));
+  g.updateAAD(("pad-response-v1:"+id).getBytes(UTF));
+  String result=decodeReply(g.doFinal(data,12,data.length-12));route=channel.startsWith("蓝牙")?"蓝牙":channel;return result;
  }
  private static String decodeReply(byte[] data)throws IOException{
   if(data.length<2||data[0]!=(byte)0x1f||data[1]!=(byte)0x8b)return new String(data,UTF);
@@ -83,7 +159,7 @@ final class Transport {
    return out.toString("UTF-8");
   }
  }
- boolean isRemote(){return remote;}
+ boolean isRemote(){return route.equals("中转");}
  private static boolean readOnly(String body)throws Exception{
   String a=new JSONObject(body).getString("action");
   return a.equals("state")||a.equals("catalog")||a.equals("pulse")||a.equals("files")||a.equals("older");

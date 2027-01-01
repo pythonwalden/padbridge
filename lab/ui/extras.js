@@ -130,13 +130,15 @@ function quotaPanel(){
  if(db.service&&!follow)row('自动归入电脑项目','folder',()=>{localStorage.autoGroup=automatic()?'off':'on';quotaPanel()},automatic());
  if(db.service&&!follow)prefs.append(el('div','costNote','不切换电脑页面，每批额外用一次 Codex 请求'));
  m.append(prefs);
+ const routes={auto:'自动选择',direct:'仅直连',lan:'仅局域网',bt:'仅蓝牙'};
  const foot=btn('',()=>menu('电脑连接',[
+  ['连接方式 · '+routes[Pad.routeMode()],()=>menu('连接方式',Object.entries(routes).map(([key,label])=>[label+(key===Pad.routeMode()?' ✓':''),()=>{Pad.chooseRoute(key);catalog().then(()=>say('已连接 · '+window.linkRoute)).catch(()=>say('连接失败，请检查设备或切换连接方式'))},'monitor']),'自动选择依次尝试 USB、局域网、蓝牙和中转。其余模式不走中转。局域网需要无线调试。'),'monitor'],
   ['刷新连接',()=>catalog().then(()=>say('已刷新')).catch(error),'reload'],
   ['复制项目路径',()=>copy(path),'copy'],
   ['返回使用额度',quotaPanel,'left']
  ],[db.device,path,db.quota,db.service?'自动归入电脑项目每批使用一次 Codex 请求。开启电脑自动跳转时暂停归组。':''].filter(Boolean).join('\n\n')));
  foot.className='connection';
- foot.append(el('i',online?'connected':''),el('span','',online?(window.viaCloud?'中转已连接':'USB 已连接'):'电脑离线'),el('span','grow'),el('small','',db.device||'电脑连接'),icon(el('span','arrow'),'down'));
+ foot.append(el('i',online?'connected':''),el('span','',online?(window.linkRoute||(window.viaCloud?'中转':'USB'))+' 已连接':'电脑离线'),el('span','grow'),el('small','',db.device||'电脑连接'),icon(el('span','arrow'),'down'));
  m.append(foot);
 }
 function thinkingMotion(){

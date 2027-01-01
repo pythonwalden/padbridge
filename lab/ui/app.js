@@ -19,7 +19,7 @@ matchMedia('(max-width:820px)').addEventListener('change',()=>side(!narrow()));
 function say(msg){$('toast').textContent=msg;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,3300)}
 function error(e){if($('modal').open)$('error').textContent=e.message;else say(e.message)}
 let connectionLabel;
-function connect(ok){const label=[ok,window.viaCloud,db.device].join();if(label===connectionLabel)return;connectionLabel=label;online=ok;$('link').classList.toggle('ok',ok);$('pc').textContent=ok?(window.viaCloud?'中转 · ':'USB · ')+(db.device||'已连接'):'电脑离线';ready()}
+function connect(ok){const label=[ok,window.linkRoute,window.viaCloud,db.device].join();if(label===connectionLabel)return;connectionLabel=label;online=ok;$('link').classList.toggle('ok',ok);$('pc').textContent=ok?(window.linkRoute||(window.viaCloud?'中转':'USB'))+' · '+(db.device||'已连接'):'电脑离线';ready()}
 window.reply=(id,raw)=>{const p=pending.get(id);if(!p)return;pending.delete(id);clearTimeout(p.timer);
  if(!raw){if(p.action==='state'||p.action==='catalog'||p.action==='pulse'||p.action==='send'||p.action==='new')connect(false);p.reject(Error('电脑连接中断，请重连后核对结果'));return}
  try{const r=JSON.parse(raw);connect(true);if(r.error)throw Object.assign(Error(r.error),{lockedTurn:r.lockedTurn});p.resolve(r)}catch(e){p.reject(e)}};
