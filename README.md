@@ -8,7 +8,7 @@
 
 ## 外观与配色
 
-在右上角菜单打开「外观与配色」，点选后立即生效，选择保存在本机。共 12 套配色，其中[雪霁](docs/theme-hit.png)和[星轨](docs/theme-orbit.png)参考[哈工大视觉规范](https://zri.hit.edu.cn/_upload/article/files/98/51/0533957a4593ace7556731065e61/375a362f-fbc3-4fc2-ba9e-2a62ab40d890.pdf#page=14)的标准蓝。雪霁用雪花发送，星轨用卫星发送，停止键仍为方形。公开版不含校徽。以下为浏览器渲染的演示数据，主题由个人设计。
+在右上角菜单打开「外观与配色」，点选后立即生效，选择保存在本机。共 12 套配色，其中[雪霁](docs/theme-hit.png)和[星轨](docs/theme-orbit.png)参考[哈工大视觉规范](https://zri.hit.edu.cn/_upload/article/files/98/51/0533957a4593ace7556731065e61/375a362f-fbc3-4fc2-ba9e-2a62ab40d890.pdf#page=14)的标准蓝。雪霁用雪花发送，星轨用卫星发送，停止键仍为方形。公开版不含校徽。[GitHub 链接示例](docs/github-link.png)使用随主题变色的图标，普通链接保留下划线。以下为浏览器渲染的演示数据，主题由个人设计。
 
 [![十二套界面配色](docs/themes.png)](docs/themes.png)
 

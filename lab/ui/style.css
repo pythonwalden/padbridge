@@ -357,3 +357,7 @@ aside{background:var(--rail)}
 :root:is([data-theme=hit],[data-theme=orbit]) #send>svg{display:none}
 :root[data-theme=hit] #send>.snow,:root[data-theme=orbit] #send>.satellite{display:flex;pointer-events:none}
 #send :is(.snow,.satellite) svg{width:21px;height:21px;stroke-width:1.65}
+
+.md a.githubLink{font-weight:600;text-decoration:none}
+.md a.githubLink>svg{display:inline-block;width:1em;height:1em;vertical-align:-.12em;margin-right:.28em;fill:currentColor}
+.md a.githubLink:active{opacity:.7}
