@@ -57,14 +57,21 @@ test('only the latest running activity shimmers and stops when inactive',()=>{
  const highlight=Function(app.slice(app.indexOf('let glowingRow='),app.indexOf('function ready(){'))+';return highlightActivity')();
  const row=(textContent,previousElementSibling)=>{
   const s=new Set(['activityLine']);
-  return {textContent,previousElementSibling,classList:{contains:x=>s.has(x),add:x=>s.add(x),remove:x=>s.delete(x)}};
+  return {textContent,previousElementSibling,style:{setProperty(){}},classList:{contains:x=>s.has(x),add:x=>s.add(x),remove:x=>s.delete(x)}};
  };
  const a=row('正在执行 1 条命令'),b=row('已运行 1 条命令 · 正在调用 2 次工具',a);
  const live=x=>x.classList.contains('liveActivity');
  highlight({lastElementChild:a},true);assert.equal(live(a),true);
  highlight({lastElementChild:b},true);assert.equal(live(a),false);assert.equal(live(b),true);
  highlight({lastElementChild:b},false);assert.equal(live(b),false);
- b.textContent='已运行 1 条命令';highlight({lastElementChild:b},true);assert.equal(live(b),false);
+ b.textContent='已运行 4 条命令 · 已查看 1 张图片';
+ const after=kind=>({previousElementSibling:b,classList:{contains:k=>k===kind}});
+ for(const kind of ['assistant','files']){
+  highlight({lastElementChild:after(kind)},true);assert.equal(live(b),true);
+ }
+ highlight({lastElementChild:after('user')},true);assert.equal(live(b),false);
+ highlight({lastElementChild:b},true);assert.equal(live(b),true);
+ highlight({lastElementChild:b},false);assert.equal(live(b),false);
 });
 test('a missing receipt can be retried after a second network outage',async()=>{
  let calls=0,checks=0;

@@ -233,7 +233,12 @@ aside{background:var(--rail)}
 #thinking b{font-weight:500;color:var(--note)}
 @media(prefers-reduced-motion:no-preference){
  @supports (-webkit-background-clip:text){
-  html:not(.rest) .msg.activityLine.liveActivity>span:last-child,
+  html:not(.rest) .msg.activityLine.liveActivity>span:last-child{
+   background:linear-gradient(105deg,var(--note) 32%,var(--hi) 46%,var(--shine-peak,#fff) 50%,var(--hi) 54%,var(--note) 68%) 100% 0/240% 100% no-repeat;
+   -webkit-background-clip:text;background-clip:text;color:transparent;
+   font-weight:500;animation:padShine 1.6s linear var(--sweep-delay,0ms) infinite;
+  }
+  html:is([data-theme=paper],[data-theme=sand]) .liveActivity{--shine-peak:#090807}
   html:not(.rest) #thinking:not([hidden]) b{
    background:linear-gradient(105deg,var(--note) 36%,var(--fg) 48%,var(--hi) 51%,var(--fg) 54%,var(--note) 66%) 120% 0/260% 100% no-repeat;
    -webkit-background-clip:text;background-clip:text;color:transparent;

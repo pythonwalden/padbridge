@@ -103,17 +103,18 @@ function highlightActivity(feed,active){
  let last=null;
  if(active){
   for(let row=feed.lastElementChild;row;row=row.previousElementSibling){
-   if(row.classList.contains('activityLine')){
-    if(row.textContent.includes('正在'))last=row;
-    break;
-   }
-   if(row.classList.contains('user')||row.classList.contains('assistant'))break;
+   if(row.classList.contains('user'))break;
+   if(row.classList.contains('activityLine')){last=row;break}
   }
  }
  if(last===glowingRow)return;
  glowingRow?.classList.remove('liveActivity');
  glowingRow=last;
- last?.classList.add('liveActivity');
+ if(last){
+  // Keep the sweep in phase when the command count replaces a row.
+  last.style.setProperty('--sweep-delay',-(performance.now()%1600)+'ms');
+  last.classList.add('liveActivity');
+ }
 }
 function ready(){
  const service=!!tid&&tid===db.service;
