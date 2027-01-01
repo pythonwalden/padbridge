@@ -6,6 +6,12 @@
 
 [切换三个界面场景](https://huangzhenyang.cn/#padbridge) · [工程拆解](docs/engineering.md) · [安装](#安装) · [可选功能与边界](docs/setup.md) · [MIT](LICENSE)
 
+## 外观与配色
+
+在右上角菜单打开「外观与配色」，点选后立即生效，选择保存在本机。共 12 套配色，其中[雪霁](docs/theme-hit.png)和[星轨](docs/theme-orbit.png)参考[哈工大视觉规范](https://zri.hit.edu.cn/_upload/article/files/98/51/0533957a4593ace7556731065e61/375a362f-fbc3-4fc2-ba9e-2a62ab40d890.pdf#page=14)的标准蓝。以下为浏览器渲染的演示数据，主题由个人设计。
+
+[![十二套界面配色](docs/themes.png)](docs/themes.png)
+
 ## 任务写到一半，想起漏了一个条件
 
 假设电脑正在给骑行记录加筛选器。你已经离开座位，突然想起还要「只看有照片的路线」。在平板打开原来的会话，输入这句话。接下来要看哪个进程正在执行任务。

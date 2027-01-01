@@ -353,23 +353,37 @@ async function openPhoto(im,thumb){
   try{const r=await rpc('photo',{id:im.id,large:true});if(ver===modalVersion)large.src=r.src}
   catch(e){if(ver===modalVersion)error(e)}
 }
-const palettes=[['night','星夜','#1c1e2d','#363a50','#d1aeff'],['ink','石墨','#151617','#303133','#ececec'],['forest','松林','#102522','#26453e','#7cdec1'],['blue','深海','#101e36','#253e61','#86bdff'],['paper','云白','#f7f8fb','#e5eaf4','#416ab2'],['sand','暖砂','#f7f2e8','#ece2d2','#a26235']];
+const palettes=[
+ ['night','星夜',false],
+ ['ink','石墨',false],
+ ['forest','松林',false],
+ ['blue','深海',false],
+ ['paper','云白',true],
+ ['sand','暖砂',true],
+ ['hit','哈工大 · 雪霁',true],
+ ['orbit','哈工大 · 星轨',false],
+ ['iris','雾紫',true],
+ ['clay','陶土',true],
+ ['jade','青瓷',true],
+ ['plum','绛夜',false]
+];
 function applyTheme(value){
- const key=palettes.find(p=>p[0]===value)?.[0]||'night';
+ const [key,,light]=palettes.find(p=>p[0]===value)||palettes[0];
+ document.documentElement.dataset.tone=light?'light':'dark';
  document.documentElement.dataset.theme=key;
  localStorage.appearance=key;
  const style=getComputedStyle(document.documentElement);
- window.Pad?.themeBars?.(style.getPropertyValue('--bg').trim(),key==='paper'||key==='sand');
+ window.Pad?.themeBars?.(style.getPropertyValue('--bg').trim(),light);
 }
 function themeMenu(){
  const box=modal('外观与配色'),grid=el('div','swatches');box.append(grid);
- for(const [key,label,bg,card,tint] of palettes){
-  const b=btn('',()=>{applyTheme(key);themeMenu()});
+ for(const [key,label] of palettes){
+  const b=btn('',()=>{applyTheme(key);for(const item of grid.children)item.setAttribute('aria-pressed',String(item===b))});
   b.setAttribute('aria-pressed',String(localStorage.appearance===key));
   const preview=el('div','sample');
-  preview.style.cssText='--preview:'+bg+';--card:'+card+';--tint:'+tint;
+  preview.dataset.theme=key;preview.setAttribute('aria-hidden','true');
   preview.append(el('i'),el('b'),el('em'));
-  b.append(preview,el('span','',label+(localStorage.appearance===key?'  ✓':'')));grid.append(b)
+  b.append(preview,el('span','',label));grid.append(b)
  }
 }
 applyTheme(localStorage.appearance);
