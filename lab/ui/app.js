@@ -10,6 +10,21 @@ icons.addfolder=icons.folder+'M12 10v7M8.5 13.5h7';
 const el=(tag,cls='',txt='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=txt;return e};
 function icon(e,k){e.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="'+(k==='more'?3:1.7)+'"><path d="'+icons[k]+'"/></svg>';if(e.title)e.setAttribute('aria-label',e.title);return e}
 document.querySelectorAll('[data-i]').forEach(e=>icon(e,e.dataset.i));
+// Keep the original send control and the independent stop control intact.
+icons.snow='M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3M3.34 7l17.32 10M3.57 10.6l4.1-1.1-1.1-4.1M17.43 18.6l-1.1-4.1 4.1-1.1M3.34 17L20.66 7M3.57 13.4l4.1 1.1-1.1 4.1M17.43 5.4l-1.1 4.1 4.1 1.1';
+icons.satellite='M8 12l5-5 4 4-5 5zM10.5 9.5l-2-2M3 7l5-5 3 3-5 5zM14.5 13.5l2 2M13 19l5-5 3 3-5 5zM5 14a5 5 0 0 0 5 5M2 14a8 8 0 0 0 8 8M16 4a4 4 0 0 0 4 4M18 6l3-3';
+for(const name of ['snow','satellite']){
+ const mark=icon(el('span',name),name);
+ mark.setAttribute('aria-hidden','true');
+ $('send').append(mark);
+}
+const crest=document.querySelector('#launch img[alt="哈尔滨工业大学"]');
+if(crest){
+ const seal=el('span','schoolSeal');
+ seal.style.webkitMaskImage='url("'+crest.src+'")';
+ seal.setAttribute('aria-hidden','true');
+ $('brand').after(seal);
+}
 const btn=(text,f,k,cls='')=>{let b=el('button',cls);if(k)b.append(icon(el('span'),k));if(text)b.append(el('span','',text));b.onclick=f;return b};
 let stale=false,seq=0,pending=new Map(),online=false,toastTimer,db={projects:[],threads:[],sources:[],waiting:[]},pid='',tid='',path='',current=null,loading=false,writing=false,version=0,selectedRoot='',nav=[],pos=-1,modalVersion=0,collapsed=new Set(JSON.parse(localStorage.folded||'[]')),starred=new Set(JSON.parse(localStorage.starred||'[]'));
 const narrow=()=>innerWidth<=820;

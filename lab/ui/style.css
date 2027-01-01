@@ -348,3 +348,12 @@ aside{background:var(--rail)}
 :root[data-theme=hit] #send{background:#005375;color:white}
 :root[data-theme=orbit] #send{background:var(--accent);color:var(--bg)}
 .swatches [aria-pressed=true] span:after{content:"  ✓"}
+
+.schoolSeal,#send>span.snow,#send>span.satellite{display:none}
+:root:is([data-theme=hit],[data-theme=orbit]) .schoolSeal{
+ display:block;width:27px;height:24px;margin-left:8px;background:var(--accent);
+ -webkit-mask-repeat:no-repeat;-webkit-mask-position:left center;-webkit-mask-size:auto 100%;
+}
+:root:is([data-theme=hit],[data-theme=orbit]) #send>svg{display:none}
+:root[data-theme=hit] #send>.snow,:root[data-theme=orbit] #send>.satellite{display:flex;pointer-events:none}
+#send :is(.snow,.satellite) svg{width:21px;height:21px;stroke-width:1.65}
