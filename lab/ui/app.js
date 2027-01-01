@@ -430,43 +430,83 @@ function drawQuestion(node,q){
   },true);
  },'', 'choiceRow')));
 }
-// Reveal text nodes only. Links, controls and the Markdown tree retain their identity.
+// One playback cursor for the live feed. DOM order remains authoritative after polling.
+let revealFrame=0;
+function scheduleReveal(){
+ if(!revealFrame)revealFrame=requestAnimationFrame(advanceReveal);
+}
+function advanceReveal(time){
+ revealFrame=0;
+ const row=$('feed').querySelector('[data-revealing]');
+ if(!row)return;
+ const chat=$('chat'),follow=chat.scrollHeight-chat.scrollTop-chat.clientHeight<95;
+ const more=row.revealStep(time);
+ if(follow)chat.scrollTop=chat.scrollHeight;
+ if(!more){
+  delete row.dataset.revealing;delete row.revealStep;
+  scheduleReveal();
+ }else if(more!=='photo')scheduleReveal();
+}
 function revealText(root,initial=0){
- if(document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
- const parts=[];let total=0,node;
- while((node=walker.nextNode())){
-  if(node.parentElement.closest('.author,button,svg,.codebar')||!node.data.trim())continue;
-  const text=node.data;
-  parts.push({node,text,start:total});total+=text.length;
- }
- if(!total||initial>=total)return;
- let offset=initial,idx=0,frame=0,last=performance.now(),credit=0;
- function paint(){
-  while(idx<parts.length){
-   const {node,text,start}=parts[idx],end=offset-start;
-   if(end<text.length){
-    node.data=text.slice(0,end+(/[\uD800-\uDBFF]/.test(text[end-1]||'')?1:0));break;
+ const row=root.closest('.msg')||root;
+ const animate=!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const steps=[];
+ let length=0;
+ function walk(parent){
+  for(const child of parent.childNodes){
+   if(child.nodeType===3){
+    if(!child.data.trim())continue;
+    const text=child.data;
+    steps.push({node:child,text});length+=text.length;child.data='';
+   }else if(child.nodeType===1&&!child.hidden&&!child.classList.contains('author')){
+    child.hidden=true;steps.push({node:child});
+    if(!child.matches('button,svg,.codebar,.photo,hr,br'))walk(child);
    }
-   node.data=text;idx++;
   }
-  root.shown=offset;
  }
- for(const part of parts)part.node.data='';
- paint();
- function tick(time){
-  if(!root.isConnected)return;
-  const chat=$('chat'),follow=chat.scrollHeight-chat.scrollTop-chat.clientHeight<90;
-  credit+=Math.max(0,time-last)*Math.max(.034,(total-initial)/4200);last=time;
-  const take=Math.floor(credit);credit-=take;
-  if(take||document.hidden){
-   offset=document.hidden?total:Math.min(total,offset+take);paint();
-   if(follow)chat.scrollTop=chat.scrollHeight;
+ if(root.classList.contains('streamBody')||row.classList.contains('assistant'))walk(root);
+ let index=0,offset=0,credit=initial,last=0,waiting=null;
+ const rate=Math.max(.034,(length-initial)/4200);
+ row.hidden=!initial;
+ row.dataset.revealing='';
+ row.revealStep=time=>{
+  if(waiting&&!waiting.photoSettled)return 'photo';
+  waiting=null;
+  row.hidden=false;
+  if(!last)last=time;
+  credit+=Math.min(90,time-last)*rate;last=time;
+  if(!animate||document.hidden)credit=Infinity;
+  while(index<steps.length){
+   const {node,text}=steps[index];
+   if(!text){
+    node.hidden=false;index++;
+    if(node.classList.contains('photo')){
+     // A decoded thumbnail still gets its own frame before the next paragraph.
+     credit=0;last=0;
+     if(node.querySelector('img')||node.photoSettled)return true;
+     waiting=node;node.photoWake=scheduleReveal;
+     requestPhoto(node,true);
+     return 'photo';
+    }
+    continue;
+   }
+   let end=Math.min(text.length,offset+Math.floor(credit));
+   if(end===offset)return true;
+   if(/[\uD800-\uDBFF]/.test(text[end-1]))end=Math.min(text.length,end+1);
+   node.data=text.slice(0,end);
+   credit=Math.max(0,credit-(end-offset));offset=end;
+   if(end<text.length)return true;
+   offset=0;index++;
+   if(credit<1)return true;
   }
-  if(offset<total)frame=requestAnimationFrame(tick);
- }
- frame=requestAnimationFrame(tick);
- root.stopReveal=()=>cancelAnimationFrame(frame);
+  return false;
+ };
+ scheduleReveal();
+}
+function streamPrefix(text){
+ // Wait for the final sanitized Markdown tree instead of spelling image URLs.
+ const marker=text.search(/!\[|\[[^\]\n]*\]\(|!$/);
+ return marker<0?text:text.slice(0,marker);
 }
 function show(r,receipt){
  normalizeDesktop(r,tid);
@@ -488,10 +528,11 @@ function show(r,receipt){
     if(live&&item.role==='assistant'&&item.id===previousPartial?.id){
      const mark=live.querySelector('.author');if(mark)node.querySelector('.author').replaceWith(mark);
     }
-    if((current||receipt)&&bottom&&!document.hidden&&item.role==='assistant'&&i>=old.length){
-     node.classList.add('incoming');
+    if((current||receipt)&&i>=old.length&&item.role!=='user'&&(bottom||feed.querySelector('[data-revealing]'))){
+     if(item.role==='assistant')node.classList.add('incoming');
      const continuing=previousPartial&&live&&item.id===previousPartial.id;
-     revealText(node,continuing?(live.querySelector('.streamBody')?.shown??previousPartial.text.length):0);
+     const shown=continuing?live.querySelector('.streamBody')?.textContent||'':'';
+     revealText(node,shown.length);
     }
    }
    rows.push(node);
@@ -502,6 +543,7 @@ function show(r,receipt){
   const y=anchor&&anchor.getBoundingClientRect().top;
   for(const child of Array.from(feed.children))if(!retained.has(child))child.remove();
   rows.forEach((node,i)=>{if(feed.children[i]!==node)feed.insertBefore(node,feed.children[i]||null)});
+  if(feed.querySelector('[data-revealing]'))scheduleReveal();
   if(anchor)chat.scrollTop+=anchor.getBoundingClientRect().top-y;
   if(!bottom)$('unread').textContent='有新消息';
  }
@@ -512,11 +554,11 @@ function show(r,receipt){
    node.append(authorMark(),el('span','streamBody'));feed.append(node);groupAuthors(feed.children);
   }
   const body=node.querySelector('.streamBody');
-  if(body.target!==part.text){
-   body.stopReveal?.();
-   const from=part.text.startsWith(body.textContent)?body.textContent.length:0;
-   body.target=part.text;body.textContent=part.text;
-   if(bottom&&current)revealText(body,from);
+  const prefix=streamPrefix(part.text);
+  if(body.target!==prefix){
+   const from=prefix.startsWith(body.textContent)?body.textContent.length:0;
+   body.target=prefix;body.textContent=prefix;
+   if(current&&(bottom||feed.querySelector('[data-revealing]')))revealText(body,from);
   }
  }
  if(!current||r.question?.id!==current.question?.id||r.desktopQuestion!==current.desktopQuestion){

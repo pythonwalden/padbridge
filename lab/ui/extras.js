@@ -300,6 +300,13 @@ function addQuote(b,body){
 }
 const photosWaiting=[];
 let fetchingPhoto=false;
+function requestPhoto(button,priority=false){
+ if(button.photoQueued||button.photoSettled)return;
+ button.photoQueued=true;
+ observePhotos.unobserve(button);
+ if(priority)photosWaiting.unshift(button);else photosWaiting.push(button);
+ loadPhotos();
+}
 async function loadPhotos(){
  if(fetchingPhoto)return;
  fetchingPhoto=true;
@@ -314,12 +321,13 @@ async function loadPhotos(){
     b.replaceChildren(im);
     if(follow)chat.scrollTop=chat.scrollHeight;
    }catch{b.textContent='图片暂不可用 · 点按重试'}
+   finally{b.photoSettled=true;b.photoWake?.();delete b.photoWake}
   }
  }finally{fetchingPhoto=false}
 }
 const observePhotos=new IntersectionObserver(entries=>{
  for(const e of entries)if(e.isIntersecting){
-  observePhotos.unobserve(e.target);photosWaiting.push(e.target)
+  requestPhoto(e.target)
  }
  loadPhotos();
 },{rootMargin:'200px'});
