@@ -87,13 +87,20 @@ async function sendFiles(list){
   let offset=0;
   while(offset<f.size){
    uploading='上传 '+f.name+' · '+Math.floor(offset*100/f.size)+'%';ready();
-   const data=Pad.chunk(f.id,offset);
-   if(!data)throw Error('找不到附件，请移除后重选');
-   let next;for(let attempt=0;attempt<3;attempt++){
+   const until=Date.now()+90000;
+   let next;
+   for(let n=0;;n++){
+    const fast=!n&&['USB','局域网'].includes(window.linkRoute)&&f.size-offset>30720;
+    const data=fast&&Pad.largeChunk?Pad.largeChunk(f.id,offset):Pad.chunk(f.id,offset);
+    if(!data)throw Error('找不到附件，请移除后重选');
     try{({next}=await rpc('upload',{id:f.id,name:f.name,size:f.size,offset,data}));break}
-    catch(e){if(online||attempt===2)throw e;await new Promise(r=>setTimeout(r,700*(attempt+1)))}
+    catch(e){
+     if(!e.network||Date.now()>=until)throw e;
+     uploading='等待续传 · '+Math.floor(offset*100/f.size)+'%';ready();
+     await delayDelivery(Math.min(4000,400*2**Math.min(n,4)));
+    }
    }
-   if(!(next>offset&&next<=f.size))throw Error('附件进度不一致');
+   if(!Number.isInteger(next)||next<=offset||next>f.size)throw Error('附件进度不一致');
    offset=next;
   }
  }

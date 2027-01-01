@@ -230,6 +230,19 @@ aside{background:var(--rail)}
 #remaining,#status,.costNote,.reset,.quotaPanel #inside .connection{color:var(--muted)}
 #thinking,#thinking span{background:none;color:var(--note)}
 #thinking span{border-top-color:var(--accent)}
+#thinking b{font-weight:500;color:var(--note)}
+@media(prefers-reduced-motion:no-preference){
+ @supports (-webkit-background-clip:text){
+  html:not(.rest) .msg.activityLine.liveActivity>span:last-child,
+  html:not(.rest) #thinking:not([hidden]) b{
+   background:linear-gradient(105deg,var(--note) 36%,var(--fg) 48%,var(--hi) 51%,var(--fg) 54%,var(--note) 66%) 120% 0/260% 100% no-repeat;
+   -webkit-background-clip:text;background-clip:text;color:transparent;
+   animation:padShine 1.8s ease-in-out infinite;
+  }
+ }
+}
+#clearPending{color:var(--fg);font-size:13px;margin-bottom:6px}
+@keyframes padShine{0%{background-position:100% 0}85%,100%{background-position:0 0}}
 .thread .badge.running{border-color:var(--track);border-top-color:var(--accent);border-right-color:var(--accent)}
 #status.warn,#error{color:var(--alert)}
 #link.warn i,.uncertain .thread .badge.running{background:var(--alert)}

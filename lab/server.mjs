@@ -428,6 +428,7 @@ createServer(async(req,res)=>{
   const {tab,action,nonce,id,value=''}=args;
   const out=x=>res.end(JSON.stringify(x));
   if(raw.length>8000&&action!=='upload')throw Error('请求过长');
+  if(action==='receipt'&&typeof args.requestId==='string')return out(seen.receipt(args.requestId));
   if(action==='change')return out(changes.read(id));
   if(action==='photo')return out(await photos.photo(id,args.large===true));
   if(action==='control')return out(await pad.control(args));
@@ -451,7 +452,11 @@ createServer(async(req,res)=>{
    seen.claim(nonce);
    if(action==='prepareScreen'||action==='previewScreen'){res.setHeader('Cache-Control','no-store');return out(await preview(args))}
    if(['create','open','rename','desktop'].includes(action))return out(await space.change(args));
-   if(action==='new'&&value.trim())return out(await createChat(args));
+   if(action==='new'&&value.trim()){
+    const created=await createChat(args);
+    seen.accept(nonce,created.id);
+    return out(created);
+   }
   }
   if(action==='showThread'){
    const row=(await refresh()).threads.find(t=>t.id===tab);
@@ -497,6 +502,7 @@ createServer(async(req,res)=>{
      const t=await recent(s.threadId),last=t.turns.at(-1);
      return same(t.cwd,s.path)&&last?.id===args.turnId&&activeTurn(t,last)&&!liveQuestion(last,true);
     });
+    seen.accept(nonce,tab);
     if(queued){
      (s.followups??=new Map()).set(queued,queueRow(queued,visible(input[0].text)).text);
      s.nextQueueCheck=Date.now()+1200;
@@ -509,6 +515,7 @@ createServer(async(req,res)=>{
    else{
     if(s.waitTurn||s.pending||s.busy||action!=='send'||!value.trim())throw Error('请等待当前任务完成');
     await launch(s,action,value,args);
+    seen.accept(nonce,tab);
    }
   }
   if(s.followups?.size&&Date.now()>=s.nextQueueCheck){

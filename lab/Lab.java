@@ -126,9 +126,11 @@ public class Lab extends Activity {
     try{startActivityForResult(intent,42);}catch(Exception e){view.evaluateJavascript("say('无法打开文件选择器')",null);}
    });
   }
-  @JavascriptInterface public String chunk(String id,int offset){
+  @JavascriptInterface public String chunk(String id,int offset){return readBlock(id,offset,30720);}
+  @JavascriptInterface public String largeChunk(String id,int offset){return readBlock(id,offset,92160);}
+  private String readBlock(String id,int offset,int limit){
    try(RandomAccessFile f=new RandomAccessFile(local(id),"r")){
-    f.seek(offset);byte[] data=new byte[30720];int n=f.read(data);
+    f.seek(offset);byte[] data=new byte[limit];int n=f.read(data);
     return android.util.Base64.encodeToString(data,0,n,2);
    }catch(Exception e){return "";}
   }
